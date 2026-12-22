@@ -258,8 +258,11 @@ void loadSettings() {
       prefs.isKey("off_ms") ? prefs.getUInt("off_ms", settings.offMs) : settings.offMs;
   const int storedBg = prefs.isKey("bg") ? prefs.getInt("bg", static_cast<int>(settings.background))
                                          : static_cast<int>(settings.background);
+  const int storedLang =
+      prefs.isKey("lang") ? prefs.getInt("lang", static_cast<int>(settings.language))
+                          : static_cast<int>(settings.language);
   prefs.end();
-  settings.restore(storedBrightness, storedDim, storedOff, storedBg);
+  settings.restore(storedBrightness, storedDim, storedOff, storedBg, storedLang);
 }
 
 void saveSettings() {
@@ -272,6 +275,7 @@ void saveSettings() {
   prefs.putUInt("dim_ms", settings.dimMs);
   prefs.putUInt("off_ms", settings.offMs);
   prefs.putInt("bg", static_cast<int>(settings.background));
+  prefs.putInt("lang", static_cast<int>(settings.language));
   prefs.end();
 }
 
@@ -399,9 +403,6 @@ void parseState(const uint8_t *payload, size_t length) {
       art, sizeof(art), doc["art"].is<const char *>() ? doc["art"].as<const char *>() : "");
 
   const bool hasTrack = (playing || paused) && (title[0] != '\0' || artist[0] != '\0' || playing);
-  if (hasTrack && title[0] == '\0') {
-    strcpy(title, "Без названия");
-  }
   if (!hasTrack) {
     title[0] = '\0';
     artist[0] = '\0';
@@ -472,7 +473,9 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t length) {
         stateDirty = false;
         transportDirty = false;
         systemDirty = false;
-        ui::showMessage("Нет связи с ПК", serverLabel);
+        ui::showMessage(
+            music_core::text(music_core::TextKey::NoPcConnection, settings.language),
+            serverLabel);
       }
       break;
     case WStype_TEXT:
@@ -495,7 +498,7 @@ void handleButtons(uint32_t now, bool powerClicked) {
       renderActiveScreen();
     } else if (state.connected && !waitingFresh) {
       screenMenu.open(activeScreen, ui::screenCount());
-      ui::drawMenu(screenMenu.highlight());
+      ui::drawMenu(screenMenu.highlight(), settings.language);
     }
     aButton.release();
     wakeIgnoreA = false;
@@ -514,7 +517,7 @@ void handleButtons(uint32_t now, bool powerClicked) {
       renderActiveScreen();
     } else if (bClick) {
       screenMenu.next();
-      ui::drawMenu(screenMenu.highlight());
+      ui::drawMenu(screenMenu.highlight(), settings.language);
     }
     return;
   }
@@ -527,9 +530,10 @@ void handleButtons(uint32_t now, bool powerClicked) {
     aButton.release();
     if (aClick) {
       const auto prevBg = settings.background;
+      const auto prevLang = settings.language;
       if (settings.changeSelected()) {
         applyChangedSettings(now);
-        if (settings.background != prevBg) {
+        if (settings.background != prevBg || settings.language != prevLang) {
           renderActiveScreen();
         } else {
           refreshActiveScreen();
@@ -603,7 +607,8 @@ void setup() {
     music_core::copy_str(wsPath, sizeof(wsPath), "/ws");
   }
   ui::begin();
-  ui::showMessage("Подключение к Wi-Fi", WIFI_SSID);
+  ui::showMessage(music_core::text(music_core::TextKey::ConnectingWifi, settings.language),
+                  WIFI_SSID);
 
   ws.onEvent(onWsEvent);
 
@@ -639,7 +644,8 @@ void loop() {
     if (wifiUp) {
       Serial.print("wifi: connected, ip ");
       Serial.println(WiFi.localIP());
-      ui::showMessage("Подключение к ПК", serverLabel);
+      ui::showMessage(music_core::text(music_core::TextKey::ConnectingPc, settings.language),
+                      serverLabel);
       pcWaitStartMs = millis();
       pcWaitTimedOut = false;
       ws.begin(MUSICD_HOST, MUSICD_PORT, wsPath);
@@ -656,7 +662,8 @@ void loop() {
       stateDirty = false;
       transportDirty = false;
       systemDirty = false;
-      ui::showMessage("Подключение к Wi-Fi", WIFI_SSID);
+      ui::showMessage(music_core::text(music_core::TextKey::ConnectingWifi, settings.language),
+                      WIFI_SSID);
       wifiStartedMs = millis();
     }
   }
@@ -665,7 +672,8 @@ void loop() {
     ws.loop();
     if (!state.connected && !pcWaitTimedOut && millis() - pcWaitStartMs >= 5000) {
       pcWaitTimedOut = true;
-      ui::showMessage("Нет связи с ПК", serverLabel);
+      ui::showMessage(music_core::text(music_core::TextKey::NoPcConnection, settings.language),
+                      serverLabel);
     }
     if (state.connected && !waitingFresh) {
       if (!screenMenu.is_open()) {

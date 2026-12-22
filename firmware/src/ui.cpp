@@ -378,7 +378,7 @@ void showMessage(const char *title, const char *subtitle) {
 }
 
 void renderTrack(const PlayerState &s, const uint8_t *rgb565,
-                 music_core::BackgroundStyle style) {
+                 music_core::BackgroundStyle style, music_core::Language language) {
   const uint8_t *cover = s.hasTrack ? rgb565 : nullptr;
   setBackground(cover, style);
   fillBackgroundRect(0, 0, SCREEN_W, SCREEN_H);
@@ -394,15 +394,17 @@ void renderTrack(const PlayerState &s, const uint8_t *rgb565,
     artistScroll = false;
     fillSpriteBackground(artistSpr, COL_X, 60);
     artistSpr.setTextColor(COLOR_TEXT);
-    const char *text = "Ничего не играет";
+    const char *text = music_core::text(music_core::TextKey::NothingPlaying, language);
     int w = artistSpr.textWidth(text);
     artistSpr.drawString(text, (COL_W - w) / 2, 0);
     artistSpr.pushSprite(COL_X, 60);
     return;
   }
 
-  if (strcmp(titleRaw, s.title) != 0) {
-    music_core::copy_utf8(titleRaw, sizeof(titleRaw), s.title);
+  const char *displayTitle =
+      s.title[0] ? s.title : music_core::text(music_core::TextKey::Untitled, language);
+  if (strcmp(titleRaw, displayTitle) != 0) {
+    music_core::copy_utf8(titleRaw, sizeof(titleRaw), displayTitle);
     layoutTitle();
     titleSc = music_core::Marquee();
   }
@@ -435,7 +437,7 @@ void setScreenLevel(music_core::ScreenLevel level) {
   applyBrightness();
 }
 
-void drawMenu(uint8_t highlighted) {
+void drawMenu(uint8_t highlighted, music_core::Language language) {
   const uint8_t count = screenCount();
   if (count == 0) return;
   constexpr int PAD = 10;
@@ -456,7 +458,7 @@ void drawMenu(uint8_t highlighted) {
       d.fillRect(X + 6, rowY, 3, rowH - 2, COLOR_ACCENT);
     }
     d.setTextColor(i == highlighted ? COLOR_TEXT : COLOR_DIM);
-    const char *title = screens()[i].title;
+    const char *title = music_core::text(screens()[i].titleKey, language);
     const int tw = d.textWidth(title);
     d.drawString(title, X + (W - tw) / 2, rowY + 3);
   }
@@ -464,7 +466,7 @@ void drawMenu(uint8_t highlighted) {
 }
 
 void renderMultimedia(const ScreenContext &ctx) {
-  renderTrack(*ctx.state, ctx.art, ctx.settings->background);
+  renderTrack(*ctx.state, ctx.art, ctx.settings->background, ctx.settings->language);
 }
 
 void refreshMultimedia(const ScreenContext &ctx) {
@@ -483,14 +485,14 @@ void tickMultimedia(const ScreenContext &ctx) {
   }
 }
 
-void drawSystemContent(const SystemState &sys) {
+void drawSystemContent(const SystemState &sys, music_core::Language language) {
   auto &d = M5.Display;
   fillBackgroundRect(0, 20, SCREEN_W, SCREEN_H - 20);
   d.setTextWrap(false);
   if (!sys.valid) {
     d.loadFont(_binary_fonts_font_body_vlw_start);
     d.setTextColor(COLOR_DIM);
-    const char *text = "Нет данных ПК";
+    const char *text = music_core::text(music_core::TextKey::SystemNoData, language);
     int w = d.textWidth(text);
     d.drawString(text, (SCREEN_W - w) / 2, 60);
     d.unloadFont();
@@ -504,12 +506,19 @@ void drawSystemContent(const SystemState &sys) {
   char uptime[24];
   music_core::format_percent(cpu, sizeof(cpu), sys.hasCpu, sys.cpu);
   music_core::format_temp(temp, sizeof(temp), sys.hasTemp, sys.temp);
-  music_core::format_storage(ram, sizeof(ram), sys.hasRam, sys.ramUsedMiB, sys.ramTotalMiB);
+  music_core::format_storage(ram, sizeof(ram), sys.hasRam, sys.ramUsedMiB, sys.ramTotalMiB,
+                             language);
   music_core::format_storage(disk, sizeof(disk), sys.hasDisk, sys.diskUsedMiB,
-                             sys.diskTotalMiB);
-  music_core::format_uptime(uptime, sizeof(uptime), sys.hasUptime, sys.uptime);
+                             sys.diskTotalMiB, language);
+  music_core::format_uptime(uptime, sizeof(uptime), sys.hasUptime, sys.uptime, language);
 
-  static const char *const LABELS[] = {"CPU", "Температура", "Память", "Диск", "Аптайм"};
+  const char *labels[] = {
+      music_core::text(music_core::TextKey::SystemCpu, language),
+      music_core::text(music_core::TextKey::SystemTemperature, language),
+      music_core::text(music_core::TextKey::SystemMemory, language),
+      music_core::text(music_core::TextKey::SystemDisk, language),
+      music_core::text(music_core::TextKey::SystemUptime, language),
+  };
   const char *values[] = {cpu, temp, ram, disk, uptime};
   constexpr int ROW_Y = 24;
   constexpr int ROW_H = 21;
@@ -517,7 +526,7 @@ void drawSystemContent(const SystemState &sys) {
   for (int i = 0; i < 5; i++) {
     const int y = ROW_Y + i * ROW_H;
     d.setTextColor(COLOR_DIM);
-    d.drawString(LABELS[i], 10, y);
+    d.drawString(labels[i], 10, y);
     d.setTextColor(COLOR_TEXT);
     const int vw = d.textWidth(values[i]);
     d.drawString(values[i], SCREEN_W - 10 - vw, y);
@@ -527,6 +536,7 @@ void drawSystemContent(const SystemState &sys) {
 }
 
 void renderSystem(const ScreenContext &ctx) {
+  const auto language = ctx.settings->language;
   setBackground(ctx.art, ctx.settings->background);
   fillBackgroundRect(0, 0, SCREEN_W, SCREEN_H);
   updateBattery(millis(), true);
@@ -534,13 +544,13 @@ void renderSystem(const ScreenContext &ctx) {
   d.setTextWrap(false);
   d.loadFont(_binary_fonts_font_small_vlw_start);
   d.setTextColor(COLOR_DIM);
-  d.drawString("Система", 8, 5);
+  d.drawString(music_core::text(music_core::TextKey::ScreenSystem, language), 8, 5);
   d.unloadFont();
-  drawSystemContent(ctx.state->system);
+  drawSystemContent(ctx.state->system, language);
 }
 
 void refreshSystem(const ScreenContext &ctx) {
-  drawSystemContent(ctx.state->system);
+  drawSystemContent(ctx.state->system, ctx.settings->language);
 }
 
 void tickChrome(const ScreenContext &) {
@@ -552,28 +562,37 @@ void drawSettingsContent(const music_core::Settings &s) {
   fillBackgroundRect(0, 20, SCREEN_W, SCREEN_H - 20);
   d.setTextWrap(false);
 
+  const auto language = s.language;
   char bright[8];
   char dim[16];
   char off[16];
   snprintf(bright, sizeof(bright), "%d", s.brightness);
-  music_core::format_dim(dim, sizeof(dim), s.dimMs);
-  music_core::format_dim(off, sizeof(off), s.offMs);
-  static const char *const LABELS[] = {"Яркость", "Автозатемнение", "Автовыключение",
-                                       "Фон"};
-  const char *values[] = {bright, dim, off, music_core::background_name(s.background)};
+  music_core::format_dim(dim, sizeof(dim), s.dimMs, language);
+  music_core::format_dim(off, sizeof(off), s.offMs, language);
+  const char *labels[] = {
+      music_core::text(music_core::TextKey::SettingsBrightness, language),
+      music_core::text(music_core::TextKey::SettingsAutoDim, language),
+      music_core::text(music_core::TextKey::SettingsAutoOff, language),
+      music_core::text(music_core::TextKey::SettingsBackground, language),
+      music_core::text(music_core::TextKey::SettingsLanguage, language),
+  };
+  const char *values[] = {bright, dim, off,
+                          music_core::background_name(s.background, language),
+                          music_core::language_name(language)};
 
   constexpr int ROW_Y = 20;
-  constexpr int ROW_H = 24;
+  constexpr int ROW_H = 19;
+  constexpr int ROW_BOX_H = ROW_H - 1;
   d.loadFont(_binary_fonts_font_body_vlw_start);
   for (int i = 0; i < music_core::Settings::ROW_COUNT; i++) {
     const int y = ROW_Y + i * ROW_H;
     const bool selected = i == s.row;
     if (selected) {
-      d.fillRoundRect(8, y - 1, SCREEN_W - 16, 22, 5, COLOR_SURFACE);
-      d.fillRect(8, y - 1, 3, 22, COLOR_ACCENT);
+      d.fillRoundRect(8, y - 1, SCREEN_W - 16, ROW_BOX_H, 5, COLOR_SURFACE);
+      d.fillRect(8, y - 1, 3, ROW_BOX_H, COLOR_ACCENT);
     }
     d.setTextColor(selected ? COLOR_TEXT : COLOR_DIM);
-    d.drawString(LABELS[i], 18, y);
+    d.drawString(labels[i], 18, y);
     d.setTextColor(selected ? COLOR_ACCENT : COLOR_TEXT);
     const int vw = d.textWidth(values[i]);
     d.drawString(values[i], SCREEN_W - 18 - vw, y);
@@ -582,7 +601,7 @@ void drawSettingsContent(const music_core::Settings &s) {
 
   d.loadFont(_binary_fonts_font_small_vlw_start);
   d.setTextColor(COLOR_FAINT);
-  const char *hint = "B — строка, A — изменить";
+  const char *hint = music_core::text(music_core::TextKey::SettingsHint, language);
   const int hw = d.textWidth(hint);
   d.drawString(hint, (SCREEN_W - hw) / 2, 117);
   d.unloadFont();
@@ -596,7 +615,8 @@ void renderSettings(const ScreenContext &ctx) {
   d.setTextWrap(false);
   d.loadFont(_binary_fonts_font_small_vlw_start);
   d.setTextColor(COLOR_DIM);
-  d.drawString("Настройки", 8, 5);
+  d.drawString(music_core::text(music_core::TextKey::ScreenSettings, ctx.settings->language),
+               8, 5);
   d.unloadFont();
   drawSettingsContent(*ctx.settings);
 }
@@ -606,10 +626,12 @@ void refreshSettings(const ScreenContext &ctx) {
 }
 
 const Screen SCREENS[] = {
-    {ScreenId::Multimedia, "Мультимедиа", renderMultimedia, refreshMultimedia,
-     tickMultimedia},
-    {ScreenId::System, "Система", renderSystem, refreshSystem, tickChrome},
-    {ScreenId::Settings, "Настройки", renderSettings, refreshSettings, tickChrome},
+    {ScreenId::Multimedia, music_core::TextKey::ScreenMultimedia, renderMultimedia,
+     refreshMultimedia, tickMultimedia},
+    {ScreenId::System, music_core::TextKey::ScreenSystem, renderSystem, refreshSystem,
+     tickChrome},
+    {ScreenId::Settings, music_core::TextKey::ScreenSettings, renderSettings, refreshSettings,
+     tickChrome},
 };
 
 static_assert(sizeof(SCREENS) / sizeof(SCREENS[0]) <= 255, "too many screens");

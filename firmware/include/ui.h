@@ -19,7 +19,7 @@ struct ScreenContext {
 // render/refresh/tick implementation and one entry to the table in ui.cpp.
 struct Screen {
   ScreenId id;
-  const char *title;
+  music_core::TextKey titleKey;
   void (*render)(const ScreenContext &);
   void (*refresh)(const ScreenContext &);
   void (*tick)(const ScreenContext &);
@@ -31,11 +31,11 @@ uint8_t screenCount();
 // Allocates the text sprites and loads the embedded fonts.
 void begin();
 
-// Full-screen status screen ("Подключение к Wi-Fi", "Нет связи с ПК", ...).
+// Full-screen localized status screen ("Подключение к Wi-Fi"/"Connecting to Wi-Fi", ...).
 void showMessage(const char *title, const char *subtitle = nullptr);
 
 // Draws the screen-list menu overlay on top of the current screen.
-void drawMenu(uint8_t highlighted);
+void drawMenu(uint8_t highlighted, music_core::Language language);
 
 // Applies the base backlight brightness immediately (used when not dimmed).
 void setBaseBrightness(int brightness);

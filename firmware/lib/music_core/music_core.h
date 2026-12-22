@@ -63,13 +63,47 @@ enum class BatteryLevel : uint8_t { Unknown, Empty, Low, Medium, High, Full };
 BatteryLevel battery_level(int percent);
 void format_battery(char *out, size_t cap, int percent);
 
+enum class Language : uint8_t { Russian = 0, English = 1 };
+
+bool validLanguage(int language);
+// Endonym shown in the language row: "Русский" or "English".
+const char *language_name(Language language);
+
+enum class TextKey : uint8_t {
+  ScreenMultimedia,
+  ScreenSystem,
+  ScreenSettings,
+  NothingPlaying,
+  Untitled,
+  SystemNoData,
+  SystemCpu,
+  SystemTemperature,
+  SystemMemory,
+  SystemDisk,
+  SystemUptime,
+  SettingsBrightness,
+  SettingsAutoDim,
+  SettingsAutoOff,
+  SettingsBackground,
+  SettingsLanguage,
+  SettingsHint,
+  ConnectingWifi,
+  ConnectingPc,
+  NoPcConnection,
+  Count,
+};
+
+// Localized UI string table shared by the firmware and the preview renderer.
+const char *text(TextKey key, Language language);
+
 // PC telemetry values from musicd's optional "system" object. Unavailable
 // sensors are passed as available=false and render as "--".
 void format_percent(char *out, size_t cap, bool available, float percent);
 void format_temp(char *out, size_t cap, bool available, float celsius);
 void format_storage(char *out, size_t cap, bool available, uint32_t used_mib,
-                    uint32_t total_mib);
-void format_uptime(char *out, size_t cap, bool available, uint32_t seconds);
+                    uint32_t total_mib, Language language = Language::Russian);
+void format_uptime(char *out, size_t cap, bool available, uint32_t seconds,
+                   Language language = Language::Russian);
 
 constexpr int SETTINGS_BRIGHTNESS_MIN = 40;
 constexpr int SETTINGS_BRIGHTNESS_MAX = 255;
@@ -82,28 +116,33 @@ bool validBrightness(int brightness);
 bool validDimMs(uint32_t dim_ms);
 bool validOffMs(uint32_t off_ms);
 bool validBackground(int background);
-// Renders 0 as "Выкл", whole minutes as "N мин", otherwise seconds "N с".
-void format_dim(char *out, size_t cap, uint32_t dim_ms);
-const char *background_name(BackgroundStyle style);
+// Renders 0 as "Выкл"/"Off", whole minutes as "N мин"/"N min", otherwise
+// seconds "N с"/"N s".
+void format_dim(char *out, size_t cap, uint32_t dim_ms,
+                Language language = Language::Russian);
+const char *background_name(BackgroundStyle style,
+                            Language language = Language::Russian);
 
 // User settings edited on the device. Pure model: the firmware persists these
 // fields in NVS and applies them to the display/screen timer.
 struct Settings {
-  static constexpr uint8_t ROW_COUNT = 4;
+  static constexpr uint8_t ROW_COUNT = 5;
 
   int brightness = 200;  // 0..255 hardware backlight, kept above dim level
   uint32_t dimMs = SETTINGS_DIM_DEFAULT_MS;  // 0 disables auto-dim
   uint32_t offMs = SETTINGS_OFF_DEFAULT_MS;  // 0 disables auto-off
   BackgroundStyle background = BackgroundStyle::Solid;
-  uint8_t row = 0;  // 0 = brightness, 1 = dim, 2 = auto-off, 3 = background
+  Language language = Language::Russian;
+  uint8_t row = 0;  // 0 = brightness, 1 = dim, 2 = auto-off, 3 = background, 4 = language
 
   // Sets fallback defaults (validated) and selects the first row.
   void configure(int default_brightness, uint32_t default_dim_ms,
                  uint32_t default_off_ms = SETTINGS_OFF_DEFAULT_MS,
-                 int default_background = 0);
+                 int default_background = 0, int default_language = 0);
   // Applies valid persisted values, ignoring invalid ones.
   void restore(int stored_brightness, uint32_t stored_dim_ms,
-               uint32_t stored_off_ms = SETTINGS_OFF_DEFAULT_MS, int stored_background = 0);
+               uint32_t stored_off_ms = SETTINGS_OFF_DEFAULT_MS, int stored_background = 0,
+               int stored_language = 0);
   void nextRow();
   // Cycles the selected row to its next value; returns true if it changed.
   bool changeSelected();

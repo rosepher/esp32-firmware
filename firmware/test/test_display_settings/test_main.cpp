@@ -8,7 +8,7 @@ void tearDown() {}
 void test_background_and_auto_off_settings() {
   music_core::Settings s;
   s.configure(200, 30000);
-  TEST_ASSERT_EQUAL_UINT8(4, music_core::Settings::ROW_COUNT);
+  TEST_ASSERT_EQUAL_UINT8(5, music_core::Settings::ROW_COUNT);
   TEST_ASSERT_EQUAL_UINT32(0, s.offMs);
   TEST_ASSERT_TRUE(s.background == music_core::BackgroundStyle::Solid);
 
@@ -42,6 +42,8 @@ void test_background_and_auto_off_settings() {
   TEST_ASSERT_TRUE(s.background == music_core::BackgroundStyle::Gradient);
   TEST_ASSERT_TRUE(s.changeSelected());
   TEST_ASSERT_TRUE(s.background == music_core::BackgroundStyle::Solid);
+  s.nextRow();
+  TEST_ASSERT_EQUAL_UINT8(4, s.row);
   s.nextRow();
   TEST_ASSERT_EQUAL_UINT8(0, s.row);
 

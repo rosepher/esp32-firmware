@@ -390,36 +390,40 @@ void format_temp(char *out, size_t cap, bool available, float celsius) {
 }
 
 void format_storage(char *out, size_t cap, bool available, uint32_t used_mib,
-                    uint32_t total_mib) {
+                    uint32_t total_mib, Language language) {
   if (!out || cap == 0) return;
   if (!available || total_mib == 0) {
     snprintf(out, cap, "--");
     return;
   }
   if (used_mib > total_mib) used_mib = total_mib;
+  const bool en = language == Language::English;
   if (total_mib > 1024) {
-    snprintf(out, cap, "%.1f / %.1f ГБ", used_mib / 1024.0f, total_mib / 1024.0f);
+    snprintf(out, cap, en ? "%.1f / %.1f GB" : "%.1f / %.1f ГБ", used_mib / 1024.0f,
+             total_mib / 1024.0f);
   } else {
-    snprintf(out, cap, "%u / %u МБ", static_cast<unsigned>(used_mib),
+    snprintf(out, cap, en ? "%u / %u MB" : "%u / %u МБ", static_cast<unsigned>(used_mib),
              static_cast<unsigned>(total_mib));
   }
 }
 
-void format_uptime(char *out, size_t cap, bool available, uint32_t seconds) {
+void format_uptime(char *out, size_t cap, bool available, uint32_t seconds, Language language) {
   if (!out || cap == 0) return;
   if (!available) {
     snprintf(out, cap, "--");
     return;
   }
+  const bool en = language == Language::English;
   if (seconds < 60) {
-    snprintf(out, cap, "%u с", static_cast<unsigned>(seconds));
+    snprintf(out, cap, en ? "%u s" : "%u с", static_cast<unsigned>(seconds));
   } else if (seconds < 3600) {
-    snprintf(out, cap, "%u мин", static_cast<unsigned>(seconds / 60));
+    snprintf(out, cap, en ? "%u min" : "%u мин", static_cast<unsigned>(seconds / 60));
   } else if (seconds < 86400) {
-    snprintf(out, cap, "%u ч %u мин", static_cast<unsigned>(seconds / 3600),
+    snprintf(out, cap, en ? "%u h %u min" : "%u ч %u мин",
+             static_cast<unsigned>(seconds / 3600),
              static_cast<unsigned>((seconds % 3600) / 60));
   } else {
-    snprintf(out, cap, "%u д %u ч", static_cast<unsigned>(seconds / 86400),
+    snprintf(out, cap, en ? "%u d %u h" : "%u д %u ч", static_cast<unsigned>(seconds / 86400),
              static_cast<unsigned>((seconds % 86400) / 3600));
   }
 }
@@ -430,6 +434,57 @@ constexpr int BRIGHTNESS_OPTIONS[] = {40, 80, 120, 160, 200, 255};
 constexpr uint32_t DIM_OPTIONS[] = {0, 15000, 30000, 60000, 120000};
 constexpr uint32_t OFF_OPTIONS[] = {0, 60000, 300000, 900000};
 
+const char *const TEXT_RU[] = {
+    "Мультимедиа",
+    "Система",
+    "Настройки",
+    "Ничего не играет",
+    "Без названия",
+    "Нет данных ПК",
+    "CPU",
+    "Температура",
+    "Память",
+    "Диск",
+    "Аптайм",
+    "Яркость",
+    "Автозатемнение",
+    "Автовыключение",
+    "Фон",
+    "Язык",
+    "B — строка, A — изменить",
+    "Подключение к Wi-Fi",
+    "Подключение к ПК",
+    "Нет связи с ПК",
+};
+
+const char *const TEXT_EN[] = {
+    "Multimedia",
+    "System",
+    "Settings",
+    "Nothing playing",
+    "Untitled",
+    "No PC data",
+    "CPU",
+    "Temperature",
+    "Memory",
+    "Disk",
+    "Uptime",
+    "Brightness",
+    "Auto-dim",
+    "Auto-off",
+    "Background",
+    "Language",
+    "B — next row, A — change",
+    "Connecting to Wi-Fi",
+    "Connecting to PC",
+    "No connection to PC",
+};
+
+static_assert(sizeof(TEXT_RU) / sizeof(TEXT_RU[0]) == static_cast<size_t>(TextKey::Count),
+              "TEXT_RU must match TextKey");
+static_assert(sizeof(TEXT_EN) / sizeof(TEXT_EN[0]) == static_cast<size_t>(TextKey::Count),
+              "TEXT_EN must match TextKey");
+
 uint32_t next_option(const uint32_t *options, size_t count, uint32_t current) {
   for (size_t i = 0; i < count; i++) {
     if (options[i] == current) return options[(i + 1) % count];
@@ -438,6 +493,21 @@ uint32_t next_option(const uint32_t *options, size_t count, uint32_t current) {
 }
 
 }  // namespace
+
+bool validLanguage(int language) {
+  return language == static_cast<int>(Language::Russian) ||
+         language == static_cast<int>(Language::English);
+}
+
+const char *language_name(Language language) {
+  return language == Language::English ? "English" : "Русский";
+}
+
+const char *text(TextKey key, Language language) {
+  const size_t index = static_cast<size_t>(key);
+  if (index >= static_cast<size_t>(TextKey::Count)) return "";
+  return (language == Language::English ? TEXT_EN : TEXT_RU)[index];
+}
 
 bool validBrightness(int brightness) {
   return brightness >= SETTINGS_BRIGHTNESS_MIN && brightness <= SETTINGS_BRIGHTNESS_MAX;
@@ -462,39 +532,49 @@ bool validBackground(int background) {
          background == static_cast<int>(BackgroundStyle::Gradient);
 }
 
-void format_dim(char *out, size_t cap, uint32_t dim_ms) {
+void format_dim(char *out, size_t cap, uint32_t dim_ms, Language language) {
   if (!out || cap == 0) return;
+  const bool en = language == Language::English;
   if (dim_ms == 0) {
-    snprintf(out, cap, "Выкл");
+    snprintf(out, cap, en ? "Off" : "Выкл");
   } else if (dim_ms >= 60000 && dim_ms % 60000 == 0) {
-    snprintf(out, cap, "%u мин", static_cast<unsigned>(dim_ms / 60000));
+    snprintf(out, cap, en ? "%u min" : "%u мин", static_cast<unsigned>(dim_ms / 60000));
   } else {
-    snprintf(out, cap, "%u с", static_cast<unsigned>(dim_ms / 1000));
+    snprintf(out, cap, en ? "%u s" : "%u с", static_cast<unsigned>(dim_ms / 1000));
   }
 }
 
-const char *background_name(BackgroundStyle style) {
-  return style == BackgroundStyle::Gradient ? "Градиент" : "Сплошной";
+const char *background_name(BackgroundStyle style, Language language) {
+  if (style == BackgroundStyle::Gradient) {
+    return language == Language::English ? "Gradient" : "Градиент";
+  }
+  return language == Language::English ? "Solid" : "Сплошной";
 }
 
 void Settings::configure(int default_brightness, uint32_t default_dim_ms,
-                         uint32_t default_off_ms, int default_background) {
+                         uint32_t default_off_ms, int default_background,
+                         int default_language) {
   brightness = validBrightness(default_brightness) ? default_brightness : 200;
   dimMs = validDimMs(default_dim_ms) ? default_dim_ms : SETTINGS_DIM_DEFAULT_MS;
   offMs = validOffMs(default_off_ms) ? default_off_ms : SETTINGS_OFF_DEFAULT_MS;
   background = validBackground(default_background)
                    ? static_cast<BackgroundStyle>(default_background)
                    : BackgroundStyle::Solid;
+  language = validLanguage(default_language) ? static_cast<Language>(default_language)
+                                             : Language::Russian;
   row = 0;
 }
 
 void Settings::restore(int stored_brightness, uint32_t stored_dim_ms, uint32_t stored_off_ms,
-                       int stored_background) {
+                       int stored_background, int stored_language) {
   if (validBrightness(stored_brightness)) brightness = stored_brightness;
   if (validDimMs(stored_dim_ms)) dimMs = stored_dim_ms;
   if (validOffMs(stored_off_ms)) offMs = stored_off_ms;
   if (validBackground(stored_background)) {
     background = static_cast<BackgroundStyle>(stored_background);
+  }
+  if (validLanguage(stored_language)) {
+    language = static_cast<Language>(stored_language);
   }
 }
 
@@ -527,8 +607,12 @@ bool Settings::changeSelected() {
     offMs = next;
     return true;
   }
-  background = background == BackgroundStyle::Solid ? BackgroundStyle::Gradient
-                                                    : BackgroundStyle::Solid;
+  if (row == 3) {
+    background = background == BackgroundStyle::Solid ? BackgroundStyle::Gradient
+                                                      : BackgroundStyle::Solid;
+    return true;
+  }
+  language = language == Language::Russian ? Language::English : Language::Russian;
   return true;
 }
 

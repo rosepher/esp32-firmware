@@ -2,11 +2,11 @@
 
 # esp32-firmware — companion firmware for the M5StickC Plus 2
 
-A full-featured firmware for the M5StickC Plus 2 that turns the stick into a desktop remote and display for a Linux PC. Three screens are available now: **Media** shows what is playing on the computer with a cover and gradient background, progress, and battery level, while the buttons control playback; **System** shows CPU load, temperature, memory, disk, and PC uptime; **Settings** lets you adjust brightness, auto-dim and auto-off delays, and the screen background, persisted across reboots. A short press of the power button opens the screen list.
+A full-featured firmware for the M5StickC Plus 2 that turns the stick into a desktop remote and display for a Linux PC. Three screens are available now: **Media** shows what is playing on the computer with a cover and gradient background, progress, and battery level, while the buttons control playback; **System** shows CPU load, temperature, memory, disk, and PC uptime; **Settings** lets you adjust brightness, auto-dim and auto-off delays, the screen background, and the interface language, persisted across reboots. A short press of the power button opens the screen list.
 
-![Firmware screens: Media, System, Settings, and the screen list](docs/screenshots/overview.png)
+![Firmware screens: Media, System, Settings, and the screen list](docs/screenshots/en/overview.png)
 
-<sub>Interface preview rendered from the firmware layout and fonts.</sub>
+<sub>Interface preview rendered from the firmware layout and fonts (English UI).</sub>
 
 The project has two parts that work together:
 
@@ -33,6 +33,7 @@ player (MPRIS) → playerctl → musicd.py ── WebSocket (JSON) ──→ M5S
 - status screens: connecting to Wi-Fi, connecting to the PC, no connection to the PC, nothing playing;
 - screen list opened by a short press of the power button: Media, System, and Settings;
 - PC telemetry without third-party libraries: CPU load, temperature, used memory, root disk, and uptime; unavailable sensors are shown as `--`;
+- interface language: Russian and English (Russian by default), switchable in Settings and saved to NVS;
 - brightness, auto-dim, auto-off, and background settings: applied immediately and saved to NVS.
 
 ## Plans
@@ -146,9 +147,9 @@ Buttons A and B work on the Media screen when the PC connection is up, fresh sta
 
 Resolution 240×135, landscape orientation. On the left is a 96×96 cover (or a note placeholder if missing or not loaded yet); on the right are the title (one or two lines wrapped by words, or a marquee if it does not fit), artist, progress bar, time, and playback icon. The top right corner shows the battery indicator. Separate screens are shown while connecting to Wi-Fi and the PC, when the connection is lost, and when nothing is playing. A short press of the power button opens the screen list overlay on top of the current screen.
 
-The System screen shows CPU, temperature, memory, disk, and PC uptime rows; an unavailable sensor is displayed as `--`, and if the server sends no telemetry the screen shows «Нет данных ПК».
+The System screen shows CPU, temperature, memory, disk, and PC uptime rows; an unavailable sensor is displayed as `--`, and if the server sends no telemetry the screen shows `No PC data` (in Russian: «Нет данных ПК»). Labels, units, and values follow the selected interface language.
 
-Settings has four rows: «Яркость» (brightness: 40, 80, 120, 160, 200, 255), «Автозатемнение» (auto-dim: off, 15, 30, 60, or 120 seconds), «Автовыключение» (auto-off: off, 1, 5, or 15 minutes), and «Фон» (background: «Сплошной» or «Градиент»). Changes apply immediately and persist in NVS. The default base brightness comes from `SCREEN_BRIGHTNESS`; when idle, brightness dims to a fixed 30, and if auto-off is enabled the backlight turns off after the selected delay.
+Settings has five rows: **Brightness** (40, 80, 120, 160, 200, 255), **Auto-dim** (off, 15, 30, 60, or 120 seconds), **Auto-off** (off, 1, 5, or 15 minutes), **Background** (Solid or Gradient), and **Language** (Русский or English). Labels, values, and the hint are localized; Russian is the default. Changes apply immediately and persist in NVS. The default base brightness comes from `SCREEN_BRIGHTNESS`; when idle, brightness dims to a fixed 30, and if auto-off is enabled the backlight turns off after the selected delay.
 
 With the gradient background, the cover's dominant color is darkened and turned into an ordered-dithered vertical gradient (at RGB565 precision to avoid banding); the solid mode uses flat `COLOR_BG`. The chosen background applies to all screens, and text is drawn without a backing panel, so the background remains visible across the whole screen.
 
@@ -218,18 +219,20 @@ python3 tools/gen_fonts.py   # requires Pillow and fontTools, fonts in /usr/shar
 
 Characters outside this set (emoji, CJK, etc.) are not rendered on screen; the title does not break because of them.
 
-The README preview images in `docs/screenshots/` are regenerated from the embedded fonts and the firmware layout:
+The README preview images are regenerated from the embedded fonts and the firmware layout in both languages:
 
 ```bash
-python3 tools/render_screens.py   # requires Pillow
+python3 tools/render_screens.py   # requires Pillow; writes docs/screenshots/{ru,en}/
 ```
+
+`README.md` shows the English set from `docs/screenshots/en/`, while `README.ru.md` shows the Russian set from `docs/screenshots/ru/`.
 
 ## Troubleshooting
 
 - **No player in `playerctl -l`.** The player does not expose MPRIS. For Firefox, check `media.hardwaremediakeys.enabled` in `about:config`. `moc` does not support MPRIS and will not appear in the list.
-- **The board is stuck on «Подключение к ПК».** On the PC, check `curl http://<IP>:8765/state` (with the token if enabled), the IP in `config.h`, that the network is 2.4 GHz, and that port 8765 is not blocked by a firewall. The PC and the board must be on the same network.
+- **The board is stuck on “Connecting to PC” (in Russian: «Подключение к ПК»).** On the PC, check `curl http://<IP>:8765/state` (with the token if enabled), the IP in `config.h`, that the network is 2.4 GHz, and that port 8765 is not blocked by a firewall. The PC and the board must be on the same network.
 - **Response `401`.** The token in `config.h` does not match `--token` / `MUSICD_TOKEN` on `musicd`, or the server runs with a token while the firmware has none (or vice versa).
-- **«Нет связи с ПК» appears periodically.** The heartbeat is 10 seconds, so the screen does not switch immediately when the PC disappears. If the connection drops constantly, check Wi-Fi and that the PC does not go to sleep.
+- **“No connection to PC” appears periodically (in Russian: «Нет связи с ПК»).** The heartbeat is 10 seconds, so the screen does not switch immediately when the PC disappears. If the connection drops constantly, check Wi-Fi and that the PC does not go to sleep.
 - **No cover.** In Firefox on YouTube, `artUrl` is sometimes empty or points to a temporary file, and `musicd` downloads covers with a 4-second timeout. The logs show `cover <hash> failed`.
 - **The picture is upside down.** Set `SCREEN_ROTATION 3`.
 
@@ -241,11 +244,11 @@ python3 tools/render_screens.py   # requires Pillow
 - Only play/pause, next, and previous track are available. Seek, volume, shuffle/repeat, player switching, and likes are not supported.
 - The `album` field from JSON is not displayed.
 - The display layout is fixed: 96×96 cover, landscape orientation. The firmware does not support `--art-size` values other than 96.
-- Settings only include brightness (steps 40–255), auto-dim delay (15/30/60/120 s or off), auto-off delay (1/5/15 min or off), and background style (solid or gradient); the dim brightness is fixed at 30.
+- Settings only include brightness (steps 40–255), auto-dim delay (15/30/60/120 s or off), auto-off delay (1/5/15 min or off), background style (solid or gradient), and interface language (Russian or English); the dim brightness is fixed at 30.
 - Telemetry only covers the root filesystem `/`; temperature may be unavailable if the system has no thermal zones. GPU, network, and processes are not collected yet.
 - Wi-Fi credentials and the PC address are set in `config.h` at build time; there is no captive portal, WiFiManager, or OTA.
 - The last track and cover are not persisted across reboots.
-- The on-device UI is in Russian, and all messages are hard-coded in the firmware.
+- The interface supports only Russian and English; both string tables are built into the firmware, and track metadata is shown as provided by the player.
 
 ## Tests
 
