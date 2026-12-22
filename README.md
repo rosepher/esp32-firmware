@@ -4,6 +4,10 @@
 
 A full-featured firmware for the M5StickC Plus 2 that turns the stick into a desktop remote and display for a Linux PC. Three screens are available now: **Media** shows what is playing on the computer with a cover and gradient background, progress, and battery level, while the buttons control playback; **System** shows CPU load, temperature, memory, disk, and PC uptime; **Settings** lets you adjust brightness, auto-dim and auto-off delays, and the screen background, persisted across reboots. A short press of the power button opens the screen list.
 
+![Firmware screens: Media, System, Settings, and the screen list](docs/screenshots/overview.png)
+
+<sub>Interface preview rendered from the firmware layout and fonts.</sub>
+
 The project has two parts that work together:
 
 - **`pc/musicd.py`** — the PC service: polls the player via MPRIS (`playerctl`), collects system telemetry, and serves state over WebSocket and covers over HTTP;
@@ -213,6 +217,12 @@ python3 tools/gen_fonts.py   # requires Pillow and fontTools, fonts in /usr/shar
 ```
 
 Characters outside this set (emoji, CJK, etc.) are not rendered on screen; the title does not break because of them.
+
+The README preview images in `docs/screenshots/` are regenerated from the embedded fonts and the firmware layout:
+
+```bash
+python3 tools/render_screens.py   # requires Pillow
+```
 
 ## Troubleshooting
 
