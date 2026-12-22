@@ -1,0 +1,12 @@
+# PlatformIO
+firmware/.pio/
+firmware/.vscode/
+*.bin
+*.elf
+
+# Local Wi-Fi / host settings
+firmware/include/config.h
+
+# Python
+__pycache__/
+*.pyc

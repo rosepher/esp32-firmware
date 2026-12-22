@@ -1,0 +1,13 @@
+[Unit]
+Description=Now-playing bridge for the M5StickC (MPRIS -> WebSocket)
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/esp32-music/pc
+ExecStart=/usr/bin/python3 %h/projects/esp32-music/pc/musicd.py
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
