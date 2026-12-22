@@ -6,6 +6,10 @@ import aiohttp
 from support import MusicdInstance, player, state
 
 
+def playback_fields(data):
+    return {key: value for key, value in data.items() if key != "system"}
+
+
 class WebSocketTest(unittest.IsolatedAsyncioTestCase):
     async def start(self, *players, interval=0.05):
         inst = MusicdInstance(state(*players), interval=interval)
@@ -34,7 +38,8 @@ class WebSocketTest(unittest.IsolatedAsyncioTestCase):
             async with session.ws_connect(f"{inst.url}/ws") as ws:
                 initial = await ws.receive_json(timeout=2)
                 again = await ws.receive_json(timeout=2)
-                self.assertEqual(again, initial)
+                self.assertEqual(playback_fields(again), playback_fields(initial))
+                self.assertIn("system", again)
 
     async def test_no_periodic_broadcast_while_paused(self):
         inst = await self.start(player("mock.player", status="Paused", title="Quiet"))
@@ -44,8 +49,10 @@ class WebSocketTest(unittest.IsolatedAsyncioTestCase):
             async with session.ws_connect(f"{inst.url}/ws") as ws:
                 initial = await ws.receive_json(timeout=2)
                 self.assertEqual(initial["status"], "Paused")
-                with self.assertRaises(asyncio.TimeoutError):
-                    await asyncio.wait_for(ws.receive(), timeout=0.6)
+                # Telemetry keeps arriving while paused, but playback fields stay put.
+                update = await ws.receive_json(timeout=2.5)
+                self.assertEqual(playback_fields(update), playback_fields(initial))
+                self.assertIn("system", update)
 
     async def test_position_drift_resyncs_before_periodic(self):
         inst = await self.start(player("mock.player", position=10_000_000))

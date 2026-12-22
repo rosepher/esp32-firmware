@@ -7,25 +7,40 @@
 
 namespace ui {
 
+enum class ScreenId : uint8_t { Multimedia = 0, System = 1, Settings = 2 };
+
+struct ScreenContext {
+  const PlayerState *state;
+  const uint8_t *art;  // 96x96 RGB565 cover ready in RAM, or nullptr
+  const music_core::Settings *settings;
+};
+
+// One entry of the extensible screen registry. Adding a screen means adding a
+// render/refresh/tick implementation and one entry to the table in ui.cpp.
+struct Screen {
+  ScreenId id;
+  const char *title;
+  void (*render)(const ScreenContext &);
+  void (*refresh)(const ScreenContext &);
+  void (*tick)(const ScreenContext &);
+};
+
+const Screen *screens();
+uint8_t screenCount();
+
 // Allocates the text sprites and loads the embedded fonts.
 void begin();
 
 // Full-screen status screen ("Подключение к Wi-Fi", "Нет связи с ПК", ...).
 void showMessage(const char *title, const char *subtitle = nullptr);
 
-// Redraws the player screen for the given state. When rgb565 is non-null the
-// 96x96 little-endian cover is pushed and the background gradient is derived
-// from it; otherwise the placeholder and fallback background are drawn.
-void renderTrack(const PlayerState &state, const uint8_t *rgb565);
+// Draws the screen-list menu overlay on top of the current screen.
+void drawMenu(uint8_t highlighted);
+
+// Applies the base backlight brightness immediately (used when not dimmed).
+void setBaseBrightness(int brightness);
 
 // Applies the screen brightness for the given auto-dim level.
 void setScreenLevel(music_core::ScreenLevel level);
-
-// Lightweight refresh after transport-only changes (play/pause, duration):
-// redraws progress and footer without repainting the background and cover.
-void refreshTrack(const PlayerState &state);
-
-// Call from loop(): scrolls long titles, updates the progress bar and clock.
-void tick(const PlayerState &state);
 
 }  // namespace ui

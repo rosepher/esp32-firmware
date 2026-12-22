@@ -1,69 +1,71 @@
-# esp32-firmware — прошивка-компаньон для M5StickC Plus 2
+[Russian version](README.ru.md)
 
-Полноценная прошивка для M5StickC Plus 2, которая превращает стик в настольный пульт и дисплей для Linux-ПК. Сейчас в ней реализован экран «Мультимедиа»: стик показывает, что играет на компьютере, обложку с фоном-градиентом, прогресс и заряд батареи, а кнопками можно управлять плеером. В дальнейшем к нему добавятся экраны «Система» (температура, загрузка CPU, память, диск и другие параметры ПК) и «Настройки», а список экранов будет открываться коротким нажатием кнопки питания.
+# esp32-firmware — companion firmware for the M5StickC Plus 2
 
-Проект состоит из двух частей, которые работают вместе:
+A full-featured firmware for the M5StickC Plus 2 that turns the stick into a desktop remote and display for a Linux PC. Three screens are available now: **Media** shows what is playing on the computer with a cover and gradient background, progress, and battery level, while the buttons control playback; **System** shows CPU load, temperature, memory, disk, and PC uptime; **Settings** lets you adjust brightness, auto-dim and auto-off delays, and the screen background, persisted across reboots. A short press of the power button opens the screen list.
 
-- **`pc/musicd.py`** — сервис на ПК: опрашивает плеер через MPRIS (`playerctl`), отдаёт состояние по WebSocket и обложки по HTTP;
-- **`firmware/`** — прошивка для M5StickC Plus 2: подключается к сервису по Wi-Fi, рисует экран и отправляет команды обратно.
+The project has two parts that work together:
+
+- **`pc/musicd.py`** — the PC service: polls the player via MPRIS (`playerctl`), collects system telemetry, and serves state over WebSocket and covers over HTTP;
+- **`firmware/`** — firmware for the M5StickC Plus 2: connects to the service over Wi-Fi, draws the UI, and sends commands back.
 
 ```
-плеер (MPRIS) → playerctl → musicd.py ── WebSocket (JSON) ──→ M5StickC Plus 2
-                              │  ←──── команды (JSON) ────────┘
-                              └── HTTP: обложка RGB565
+player (MPRIS) → playerctl → musicd.py ── WebSocket (JSON) ──→ M5StickC Plus 2
+                               │  ←──── commands (JSON) ───────┘
+                               └── HTTP: RGB565 cover
 ```
 
-## Что уже работает
+## Features
 
-- отображение текущего трека: обложка 96×96 со скруглёнными углами, название, исполнитель, прогресс и время;
-- фон экрана трека — вертикальный градиент, построенный из доминирующего цвета обложки и затемнённый, чтобы текст и обложка не сливались;
-- управление плеером с кнопок: пауза/продолжить, следующий и предыдущий трек;
-- работа с любым MPRIS-плеером (Firefox, mpv, VLC, Spotify и т.д.);
-- неблокирующая загрузка обложки: интерфейс и кнопки не замирают, пока идёт загрузка;
-- дисковый кэш обложек на ПК: после перезапуска сервиса готовые кадры не пересчитываются;
-- необязательный токен доступа между прошивкой и сервисом;
-- индикатор батареи, автозатемнение через 30 секунд без нажатий (без отключения экрана);
-- Wi-Fi modem sleep и переподключение к ПК при обрыве связи;
-- экраны состояний: подключение к Wi-Fi, подключение к ПК, нет связи с ПК, ничего не играет.
+- current track display: 96×96 rounded cover, title, artist, progress, and time;
+- screen background can be solid `COLOR_BG` or a dithered vertical gradient derived from the cover's dominant color and darkened so the text and cover stay readable;
+- playback controls from the buttons: play/pause, next, and previous track;
+- works with any MPRIS player (Firefox, mpv, VLC, Spotify, etc.);
+- non-blocking cover download: the UI and buttons stay responsive while loading;
+- on-disk cover cache on the PC: cached frames survive service restarts without re-rendering;
+- optional access token between the firmware and the service;
+- battery indicator, auto-dim after 30 seconds of inactivity, and optional auto-off of the display;
+- Wi-Fi modem sleep and automatic reconnect to the PC when the connection drops;
+- status screens: connecting to Wi-Fi, connecting to the PC, no connection to the PC, nothing playing;
+- screen list opened by a short press of the power button: Media, System, and Settings;
+- PC telemetry without third-party libraries: CPU load, temperature, used memory, root disk, and uptime; unavailable sensors are shown as `--`;
+- brightness, auto-dim, auto-off, and background settings: applied immediately and saved to NVS.
 
-## Планы
+## Plans
 
-- **Список экранов.** Короткое нажатие кнопки питания открывает меню экранов: «Мультимедиа», «Система», «Настройки». Удержание кнопки питания по-прежнему выключает плату аппаратно. Новые экраны должны добавляться в реестр без переделки остальной прошивки.
-- **Экран «Система».** Загрузка CPU, температура, занятая память, диск, аптайм; позже — GPU, сеть и другие датчики.
-- **Экран «Настройки».** Яркость, поведение экрана и другие параметры.
+- **More telemetry:** GPU, network, processes, disk selection.
+- **More settings:** additional display and behavior options.
 
-Пока это только планы: в текущей версии кнопка питания включает и выключает плату, а из экранов есть «Мультимедиа» и экраны состояний.
-
-## Что нужно
+## Requirements
 
 - M5StickC Plus 2;
-- ПК на Linux с `playerctl` (проверялось на Arch);
-- Python 3.10+ с `aiohttp` и `Pillow` (`python-aiohttp`, `python-pillow` в Arch);
-- PlatformIO для сборки прошивки;
-- Wi-Fi 2.4 ГГц — ESP32 не поддерживает 5 ГГц.
+- Linux PC with `playerctl` (tested on Arch);
+- Python 3.10+ with `aiohttp` and `Pillow` (`python-aiohttp`, `python-pillow` on Arch);
+- PlatformIO to build the firmware;
+- 2.4 GHz Wi-Fi — the ESP32 does not support 5 GHz.
 
-## Начало работы
+## Getting started
 
 ```bash
 git clone https://github.com/rosepher/esp32-firmware.git
 cd esp32-firmware
 ```
 
-### ПК
+### PC
 
-Установите зависимости (в Arch):
+Install the dependencies (on Arch):
 
 ```bash
 sudo pacman -S playerctl python-aiohttp python-pillow
 ```
 
-Запуск вручную:
+Run manually:
 
 ```bash
 python3 pc/musicd.py
 ```
 
-Или как пользовательский сервис systemd:
+Or install it as a systemd user service:
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -73,34 +75,34 @@ systemctl --user daemon-reload
 systemctl --user enable --now musicd
 ```
 
-В `musicd.service` пути `WorkingDirectory` и `ExecStart` указывают на `~/projects/esp32-music` — поправьте их под свой путь к репозиторию (например, `~/projects/esp32-firmware`). Если включён токен, добавьте `Environment=MUSICD_TOKEN=...` в секцию `[Service]` или передайте `--token ...` в `ExecStart`.
+In `musicd.service`, the `WorkingDirectory` and `ExecStart` paths point to `~/projects/esp32-music` — adjust them to your repository path (for example, `~/projects/esp32-firmware`). If a token is enabled, add `Environment=MUSICD_TOKEN=...` to the `[Service]` section or pass `--token ...` in `ExecStart`.
 
-Проверка:
+Check it:
 
 ```bash
-python3 pc/musicd.py --once        # текущее состояние, один раз
+python3 pc/musicd.py --once        # current state, once
 curl -s http://localhost:8765/state
-journalctl --user -u musicd -f     # логи сервиса
+journalctl --user -u musicd -f     # service logs
 ```
 
-Если включён токен, добавьте его к запросу: `curl -s "http://localhost:8765/state?token=ВАШ_ТОКЕН"`.
+If a token is enabled, append it to the request: `curl -s "http://localhost:8765/state?token=YOUR_TOKEN"`.
 
-Опции `musicd.py`:
+`musicd.py` options:
 
-- `--host` — адрес прослушивания (по умолчанию `0.0.0.0`);
-- `--port` — порт (по умолчанию `8765`);
-- `--interval` — интервал опроса плеера в секундах (по умолчанию `0.4`);
-- `--art-size` — размер обложки (по умолчанию и в прошивке — `96`);
-- `--art-bg` — цвет `RRGGBB`, которым на ПК закрашиваются скруглённые углы обложки (по умолчанию `0B0D12`);
-- `--token` — требовать токен для `/ws`, `/art/<hash>` и `/state` (по умолчанию берётся из `MUSICD_TOKEN`, пусто — без авторизации);
-- `--once` — напечатать состояние и выйти;
-- `-v`, `--verbose` — подробные логи.
+- `--host` — listen address (default `0.0.0.0`);
+- `--port` — port (default `8765`);
+- `--interval` — player poll interval in seconds (default `0.4`);
+- `--art-size` — cover size (default and in firmware — `96`);
+- `--art-bg` — `RRGGBB` color used on the PC to fill the cover's rounded corners (default `0B0D12`);
+- `--token` — require a token for `/ws`, `/art/<hash>`, and `/state` (defaults to `MUSICD_TOKEN`; empty means no authentication);
+- `--once` — print the state and exit;
+- `-v`, `--verbose` — verbose logs.
 
-Готовые кадры обложек кэшируются на диск в `$XDG_CACHE_HOME/esp32-music/art` (или `~/.cache/esp32-music/art`).
+Rendered cover frames are cached on disk in `$XDG_CACHE_HOME/esp32-music/art` (or `~/.cache/esp32-music/art`).
 
-Если включён файрвол, разрешите входящий TCP на порт сервиса (по умолчанию 8765).
+If a firewall is enabled, allow incoming TCP on the service port (default 8765).
 
-### Прошивка
+### Firmware
 
 ```bash
 cp firmware/include/config.example.h firmware/include/config.h
@@ -111,45 +113,50 @@ pio run -t upload
 pio device monitor
 ```
 
-В `config.h` заполняются:
+Fill in `config.h`:
 
-- `WIFI_SSID`, `WIFI_PASS` — сеть 2.4 ГГц;
-- `MUSICD_HOST`, `MUSICD_PORT` — IP ПК в локальной сети (`ip -4 addr show scope global`) и порт сервиса;
-- `MUSICD_TOKEN` — токен доступа; пустая строка отключает авторизацию, непустая должна совпадать с `--token` / `MUSICD_TOKEN` у `musicd`;
-- `SCREEN_ROTATION` — `1` или `3` (если картинка перевёрнута);
-- `SCREEN_BRIGHTNESS` — базовая яркость 0–255;
-- `COLOR_BG` — резервный фон (без обложки и на экранах состояний). Скруглённые углы обложки заранее смешиваются на ПК с `--art-bg`, поэтому для ровного стыка их лучше держать близкими.
+- `WIFI_SSID`, `WIFI_PASS` — 2.4 GHz network;
+- `MUSICD_HOST`, `MUSICD_PORT` — the PC's LAN IP (`ip -4 addr show scope global`) and service port;
+- `MUSICD_TOKEN` — access token; an empty string disables authentication, a non-empty value must match `--token` / `MUSICD_TOKEN` on the `musicd` side;
+- `SCREEN_ROTATION` — `1` or `3` (if the picture is upside down);
+- `SCREEN_BRIGHTNESS` — default base brightness, 0–255;
+- `COLOR_BG` — fallback background (without a cover and on status screens). The rounded cover corners are pre-blended on the PC with `--art-bg`, so keeping the two colors close makes the edges blend cleanly.
 
-`config.h` содержит ваши Wi-Fi и токен и не попадает в git.
+`config.h` contains your Wi-Fi credentials and token and is ignored by git.
 
-PlatformIO ставится как `sudo pacman -S platformio` или `uv tool install platformio`. Для прошивки нужен доступ к последовательному порту: добавьте себя в группу `uucp` (`sudo usermod -aG uucp $USER`, затем перелогиньтесь). Плата определяется как `/dev/ttyUSB0` или `/dev/ttyACM0` в зависимости от ревизии USB-UART; если порт не подхватывается автоматически, укажите `pio run -t upload --upload-port /dev/ttyUSB0`.
+Install PlatformIO with `sudo pacman -S platformio` or `uv tool install platformio`. Uploading needs access to the serial port: add yourself to the `uucp` group (`sudo usermod -aG uucp $USER`, then log in again). The board appears as `/dev/ttyUSB0` or `/dev/ttyACM0` depending on the USB-UART revision; if the port is not detected automatically, pass `--upload-port /dev/ttyUSB0` to `pio run -t upload`.
 
-## Управление
+## Controls
 
-| Кнопка | Действие |
+| Button | Action |
 | --- | --- |
-| A, короткое нажатие | пауза / продолжить |
-| A, удержание ~0.5 с | предыдущий трек |
-| B | следующий трек |
-| Питание | аппаратное включение / выключение платы |
+| A, short press | play/pause on Media; select in the menu; change a value in Settings |
+| A, hold ~0.5 s | previous track |
+| B | next track on Media; next item in the menu; select a row in Settings |
+| Power, short press | open or close the screen list |
+| Power, hold | hardware power on/off of the board |
 
-Кнопки A и B работают, когда есть связь с ПК, получено свежее состояние и играет трек. Если экран затемнён, первое нажатие A или B только возвращает яркость и не отправляет команду.
+Buttons A and B work on the Media screen when the PC connection is up, fresh state has been received, and a track is playing. If the screen is dimmed or off, the first press of A or B only restores brightness and does not send a command; a short press of power restores brightness and opens the menu. On the System screen, buttons A and B currently do nothing. In Settings, B selects a row and A changes its value.
 
-## Экран
+## Display
 
-Разрешение 240×135, альбомная ориентация. Слева обложка 96×96 (если её нет или она не загрузилась — заглушка с нотой), справа название (в одну-две строки с переносом по словам, а если не влезает — бегущая строка), исполнитель, полоса прогресса, время и иконка состояния. Сверху справа — индикатор батареи. Отдельные экраны показываются при подключении к Wi-Fi и ПК, потере связи и отсутствии трека.
+Resolution 240×135, landscape orientation. On the left is a 96×96 cover (or a note placeholder if missing or not loaded yet); on the right are the title (one or two lines wrapped by words, or a marquee if it does not fit), artist, progress bar, time, and playback icon. The top right corner shows the battery indicator. Separate screens are shown while connecting to Wi-Fi and the PC, when the connection is lost, and when nothing is playing. A short press of the power button opens the screen list overlay on top of the current screen.
 
-Фон экрана трека синхронизирован с обложкой: из неё выбирается доминирующий цвет, затемняется и превращается в вертикальный градиент. Текст рисуется без подложки, поэтому фон остаётся виден по всему экрану.
+The System screen shows CPU, temperature, memory, disk, and PC uptime rows; an unavailable sensor is displayed as `--`, and if the server sends no telemetry the screen shows «Нет данных ПК».
 
-Без нажатий и смены трека через 30 секунд яркость снижается до 30 и остаётся такой; подсветка не гаснет. Нажатие A/B или смена трека возвращает полную яркость.
+Settings has four rows: «Яркость» (brightness: 40, 80, 120, 160, 200, 255), «Автозатемнение» (auto-dim: off, 15, 30, 60, or 120 seconds), «Автовыключение» (auto-off: off, 1, 5, or 15 minutes), and «Фон» (background: «Сплошной» or «Градиент»). Changes apply immediately and persist in NVS. The default base brightness comes from `SCREEN_BRIGHTNESS`; when idle, brightness dims to a fixed 30, and if auto-off is enabled the backlight turns off after the selected delay.
 
-Позиция трека между сообщениями сервера считается на устройстве по `millis()`, сервер присылает обновление раз в секунду во время воспроизведения.
+With the gradient background, the cover's dominant color is darkened and turned into an ordered-dithered vertical gradient (at RGB565 precision to avoid banding); the solid mode uses flat `COLOR_BG`. The chosen background applies to all screens, and text is drawn without a backing panel, so the background remains visible across the whole screen.
 
-## Протокол
+Without button presses or track changes, after the selected auto-dim delay (30 seconds by default) brightness dims to 30; auto-dim can be disabled in Settings. Auto-off is disabled by default and, when enabled, turns the backlight off after 1, 5, or 15 minutes of inactivity. Pressing A/B, a short press of power, or a track change restores full brightness.
 
-`GET /ws` (при включённом токене — `?token=...` или `Authorization: Bearer ...`) — WebSocket, текстовые кадры JSON.
+Track position between server messages is interpolated on the device using `millis()`, and the server sends an update once per second while playing.
 
-Состояние от сервера:
+## Protocol
+
+`GET /ws` (with a token enabled — `?token=...` or `Authorization: Bearer ...`) — WebSocket with JSON text frames.
+
+State from the server:
 
 ```json
 {
@@ -160,18 +167,28 @@ PlatformIO ставится как `sudo pacman -S platformio` или `uv tool i
   "duration": 228.05,
   "position": 79.23,
   "art": "5f1c0b6a9d2e4f70",
-  "player": "firefox.instance_1_90646"
+  "player": "firefox.instance_1_90646",
+  "system": {
+    "cpu": 12.5,
+    "temp": 48.5,
+    "ram_used": 8192,
+    "ram_total": 32768,
+    "disk_used": 250000,
+    "disk_total": 512000,
+    "uptime": 12345
+  }
 }
 ```
 
-- `status` — `Playing`, `Paused` или `Stopped`;
-- `duration`, `position` — секунды;
-- `art` — хэш обложки или `null`;
-- `player` — имя MPRIS-плеера.
+- `status` — `Playing`, `Paused`, or `Stopped`;
+- `duration`, `position` — seconds;
+- `art` — cover hash or `null`;
+- `player` — MPRIS player name;
+- `system` — PC telemetry: `cpu` in percent, `temp` in °C, `ram_*` and `disk_*` in MiB, `uptime` in seconds; an unavailable sensor is `null`. The field is optional: older firmware ignores it, and newer firmware works without it.
 
-Сервер отправляет состояние при подключении клиента, при изменениях и раз в секунду, пока играет музыка.
+The server sends state on client connect, on changes (including telemetry), on telemetry updates once per second even when paused or stopped, and once per second during playback.
 
-Команды от устройства:
+Commands from the device:
 
 ```json
 {"cmd": "playpause"}
@@ -179,46 +196,48 @@ PlatformIO ставится как `sudo pacman -S platformio` или `uv tool i
 {"cmd": "prev"}
 ```
 
-`GET /art/<hash>` — обложка 96×96 в виде сырого RGB565 (little-endian, 2 байта на пиксель, 18 432 байта). `<hash>` — первые 16 hex-символов SHA-1 от `mpris:artUrl`.
+`GET /art/<hash>` — 96×96 cover as raw RGB565 (little-endian, 2 bytes per pixel, 18,432 bytes). `<hash>` is the first 16 hex characters of the SHA-1 of `mpris:artUrl`.
 
-`GET /state` — текущее состояние в JSON для отладки. `GET /` — открытый текст `musicd`.
+`GET /state` — current state as JSON for debugging. `GET /` — plain-text `musicd`.
 
-При непустом токене `/ws`, `/art/<hash>` и `/state` требуют `?token=...` или `Authorization: Bearer ...`; без токена и с неверным токеном возвращается `401`, WebSocket не подключается. `GET /` остаётся открытым.
+With a non-empty token, `/ws`, `/art/<hash>`, and `/state` require `?token=...` or `Authorization: Bearer ...`; a missing or wrong token returns `401` and the WebSocket does not connect. `GET /` stays open.
 
-## Шрифты
+## Fonts
 
-В M5GFX нет готового шрифта с кириллицей, поэтому шрифты собираются заранее: `tools/gen_fonts.py` берёт Noto Sans (Medium 16 px, Regular 13 и 11 px), режет на Latin + Cyrillic + пунктуацию и пишет `.vlw` в `firmware/fonts/`. При сборке они встраиваются в прошивку через `board_build.embed_files`.
+M5GFX has no built-in Cyrillic font, so the fonts are generated in advance: `tools/gen_fonts.py` takes Noto Sans (Medium 16 px, Regular 13 and 11 px), subsets it to Latin + Cyrillic + punctuation, and writes `.vlw` files into `firmware/fonts/`. They are embedded into the firmware at build time via `board_build.embed_files`.
 
-Если нужно поменять размеры или набор символов:
+To change the sizes or character set:
 
 ```bash
-python3 tools/gen_fonts.py   # нужны Pillow и fontTools, шрифты в /usr/share/fonts/noto
+python3 tools/gen_fonts.py   # requires Pillow and fontTools, fonts in /usr/share/fonts/noto
 ```
 
-Символы вне этого набора (эмодзи, CJK и прочее) на экране не рисуются; название от этого не ломается.
+Characters outside this set (emoji, CJK, etc.) are not rendered on screen; the title does not break because of them.
 
-## Если что-то не работает
+## Troubleshooting
 
-- **В `playerctl -l` нет плеера.** Плеер не отдаёт MPRIS. Для Firefox проверьте `media.hardwaremediakeys.enabled` в `about:config`. `moc` MPRIS не поддерживает и в списке не появится.
-- **На плате висит «Подключение к ПК».** С ПК проверьте `curl http://<IP>:8765/state` (с токеном, если он включён), IP в `config.h`, что сеть 2.4 ГГц и порт 8765 не закрыт файрволом. ПК и плата должны быть в одной сети.
-- **Ответ `401`.** Токен в `config.h` не совпадает с `--token` / `MUSICD_TOKEN` у `musicd`, либо сервер запущен с токеном, а прошивка без него (или наоборот).
-- **Периодически появляется «Нет связи с ПК».** Heartbeat — 10 с, поэтому после пропадания ПК экран переключится не сразу. Если связь рвётся постоянно, проверьте Wi-Fi и что ПК не уходит в сон.
-- **Нет обложки.** У Firefox на YouTube `artUrl` иногда пустой или указывает на временный файл, а `musicd` скачивает обложку с таймаутом 4 с. В логах видно `cover <hash> failed`.
-- **Картинка перевёрнута.** Поставьте `SCREEN_ROTATION 3`.
+- **No player in `playerctl -l`.** The player does not expose MPRIS. For Firefox, check `media.hardwaremediakeys.enabled` in `about:config`. `moc` does not support MPRIS and will not appear in the list.
+- **The board is stuck on «Подключение к ПК».** On the PC, check `curl http://<IP>:8765/state` (with the token if enabled), the IP in `config.h`, that the network is 2.4 GHz, and that port 8765 is not blocked by a firewall. The PC and the board must be on the same network.
+- **Response `401`.** The token in `config.h` does not match `--token` / `MUSICD_TOKEN` on `musicd`, or the server runs with a token while the firmware has none (or vice versa).
+- **«Нет связи с ПК» appears periodically.** The heartbeat is 10 seconds, so the screen does not switch immediately when the PC disappears. If the connection drops constantly, check Wi-Fi and that the PC does not go to sleep.
+- **No cover.** In Firefox on YouTube, `artUrl` is sometimes empty or points to a temporary file, and `musicd` downloads covers with a 4-second timeout. The logs show `cover <hash> failed`.
+- **The picture is upside down.** Set `SCREEN_ROTATION 3`.
 
-## Ограничения
+## Limitations
 
-- Трафик идёт без TLS (`ws://`, `http://`), токен опционален и передаётся открыто. Не пробрасывайте порт сервиса наружу; без токена любой в локальной сети может получать состояние и слать команды.
-- Показывается один активный плеер: тот, что играет; если играют несколько — остаётся уже выбранный, иначе берётся первый из `playerctl -l`.
-- `moc` и плееры без MPRIS не поддерживаются.
-- Сейчас доступны только play/pause, следующий и предыдущий трек. Перемотки, громкости, shuffle/repeat, переключения плеера и лайков нет.
-- Поле `album` из JSON не отображается.
-- Экран фиксированный: обложка 96×96, альбомная ориентация. `--art-size`, отличный от 96, прошивка не поддерживает.
-- Wi-Fi и адрес ПК задаются в `config.h` при сборке; captive portal, WiFiManager и OTA нет.
-- Нет сохранения последнего трека и обложки между перезагрузками.
-- Интерфейс на русском языке, все сообщения зашиты в прошивку.
+- Traffic is unencrypted (`ws://`, `http://`); the token is optional and sent in the clear. Do not expose the service port to the internet; without a token, anyone on the local network can receive state and send commands.
+- Only one active player is shown: the one currently playing; if several are playing, the already selected one stays, otherwise the first from `playerctl -l` is used.
+- `moc` and players without MPRIS are not supported.
+- Only play/pause, next, and previous track are available. Seek, volume, shuffle/repeat, player switching, and likes are not supported.
+- The `album` field from JSON is not displayed.
+- The display layout is fixed: 96×96 cover, landscape orientation. The firmware does not support `--art-size` values other than 96.
+- Settings only include brightness (steps 40–255), auto-dim delay (15/30/60/120 s or off), auto-off delay (1/5/15 min or off), and background style (solid or gradient); the dim brightness is fixed at 30.
+- Telemetry only covers the root filesystem `/`; temperature may be unavailable if the system has no thermal zones. GPU, network, and processes are not collected yet.
+- Wi-Fi credentials and the PC address are set in `config.h` at build time; there is no captive portal, WiFiManager, or OTA.
+- The last track and cover are not persisted across reboots.
+- The on-device UI is in Russian, and all messages are hard-coded in the firmware.
 
-## Тесты
+## Tests
 
 ```bash
 python3 -m unittest discover -s pc/tests -v
@@ -226,6 +245,6 @@ cd firmware && pio test -e native
 pio run -e m5stick-c-plus2
 ```
 
-## Лицензия
+## License
 
-Проект распространяется по лицензии MIT — см. [`LICENSE`](LICENSE).
+This project is licensed under the MIT License — see [`LICENSE`](LICENSE).

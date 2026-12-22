@@ -28,6 +28,8 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 from PIL import Image, ImageDraw, ImageOps
 
+from metrics import MetricsCollector
+
 log = logging.getLogger("musicd")
 
 PLAYERCTL = os.environ.get("MUSICD_PLAYERCTL", "playerctl")
@@ -350,8 +352,18 @@ class ArtStore:
 
 
 class Bridge:
-    def __init__(self, art_size: int, bg: tuple[int, int, int], interval: float):
+    def __init__(
+        self,
+        art_size: int,
+        bg: tuple[int, int, int],
+        interval: float,
+        system_interval: float = 1.0,
+        collector: MetricsCollector | None = None,
+    ):
         self.interval = interval
+        self.system_interval = system_interval
+        self.collector = collector or MetricsCollector()
+        self.system = self.collector.collect()
         self.art = ArtStore(art_size, bg)
         self.clients: set[web.WebSocketResponse] = set()
         self.active: str | None = None
@@ -359,7 +371,20 @@ class Bridge:
         self.last_identity: tuple | None = None
         self.last_position = 0.0
         self.last_broadcast = 0.0
+        self.last_system: dict | None = None
         self.wake = asyncio.Event()
+
+    def payload(self) -> dict:
+        data = self.state.to_json()
+        data["system"] = self.system
+        return data
+
+    def refresh_system(self) -> bool:
+        system = self.collector.collect()
+        if system == self.system:
+            return False
+        self.system = system
+        return True
 
     async def poll(self) -> None:
         players = await list_players()
@@ -406,7 +431,8 @@ class Bridge:
         changed = identity != self.last_identity
         drifted = abs(state.position - self.last_position) > 1.5
         periodic = state.status == "Playing" and (now - self.last_broadcast) >= 1.0
-        if not (changed or drifted or periodic or not self.clients):
+        system_changed = self.system != self.last_system
+        if not (changed or drifted or periodic or system_changed or not self.clients):
             return
         if changed:
             if not state.title:
@@ -422,13 +448,14 @@ class Bridge:
                 )
         self.last_identity = identity
         self.last_position = state.position
+        self.last_system = self.system
         self.last_broadcast = now
         await self.broadcast()
 
     async def broadcast(self) -> None:
         if not self.clients:
             return
-        payload = json.dumps(self.state.to_json(), ensure_ascii=False)
+        payload = json.dumps(self.payload(), ensure_ascii=False)
         dead = []
         for ws in list(self.clients):
             try:
@@ -462,6 +489,15 @@ class Bridge:
                 pass
             self.wake.clear()
 
+    async def system_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self.system_interval)
+            try:
+                if self.refresh_system():
+                    await self.maybe_broadcast()
+            except Exception:
+                log.exception("system poll failed")
+
 
 def build_app(bridge: Bridge, token: str = "") -> web.Application:
     app = web.Application()
@@ -485,7 +521,7 @@ def build_app(bridge: Bridge, token: str = "") -> web.Application:
 
     async def state_handler(request: web.Request) -> web.Response:
         require_token(request)
-        return web.json_response(bridge.state.to_json())
+        return web.json_response(bridge.payload())
 
     async def ws_handler(request: web.Request) -> web.WebSocketResponse:
         require_token(request)
@@ -494,7 +530,7 @@ def build_app(bridge: Bridge, token: str = "") -> web.Application:
         bridge.clients.add(ws)
         log.info("client connected (%d total)", len(bridge.clients))
         try:
-            await ws.send_str(json.dumps(bridge.state.to_json(), ensure_ascii=False))
+            await ws.send_str(json.dumps(bridge.payload(), ensure_ascii=False))
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
                     try:
@@ -562,7 +598,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.once:
         asyncio.run(bridge.poll())
-        print(json.dumps(bridge.state.to_json(), ensure_ascii=False, indent=2))
+        print(json.dumps(bridge.payload(), ensure_ascii=False, indent=2))
         return 0
 
     async def run() -> None:
@@ -580,10 +616,13 @@ def main(argv: list[str] | None = None) -> int:
             args.interval,
         )
         poller = asyncio.create_task(bridge.poll_loop())
+        system_poller = asyncio.create_task(bridge.system_loop())
         try:
             await asyncio.Event().wait()
         finally:
             poller.cancel()
+            system_poller.cancel()
+            await asyncio.gather(poller, system_poller, return_exceptions=True)
             await runner.cleanup()
 
     try:

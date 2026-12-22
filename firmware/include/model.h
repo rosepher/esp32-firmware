@@ -2,6 +2,23 @@
 
 #include <stdint.h>
 
+// Optional PC telemetry sent by musicd in the "system" field.
+struct SystemState {
+  bool valid = false;
+  bool hasCpu = false;
+  bool hasTemp = false;
+  bool hasRam = false;
+  bool hasDisk = false;
+  bool hasUptime = false;
+  float cpu = 0.0f;     // percent
+  float temp = 0.0f;    // degrees Celsius
+  uint32_t ramUsedMiB = 0;
+  uint32_t ramTotalMiB = 0;
+  uint32_t diskUsedMiB = 0;
+  uint32_t diskTotalMiB = 0;
+  uint32_t uptime = 0;  // seconds
+};
+
 // Playback state shared between the network layer and the UI.
 struct PlayerState {
   bool connected = false;  // WebSocket is up and state is fresh
@@ -13,4 +30,5 @@ struct PlayerState {
   char title[192] = "";
   char artist[128] = "";
   char art[20] = "";       // cover hash from musicd, empty if none
+  SystemState system;      // optional PC telemetry
 };

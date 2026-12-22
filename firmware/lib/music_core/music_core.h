@@ -51,11 +51,63 @@ struct BgGradient {
 // Empty input returns a flat gradient of fallback.
 BgGradient cover_gradient(const uint8_t *rgb565, size_t pixels, uint32_t fallback);
 
+// Returns the ordered-dithered 0xRRGGBB color for pixel (x, y) of a vertical
+// gradient over `height` rows (y is clamped to the range). Dithering is done at
+// RGB565 quantization precision so subtle dark gradients do not band. A flat
+// gradient returns `top` unchanged.
+uint32_t gradient_pixel(uint32_t top, uint32_t bottom, int x, int y, int height);
+
 enum class BatteryLevel : uint8_t { Unknown, Empty, Low, Medium, High, Full };
 
 // Classifies a battery percentage; negative values mean "unknown".
 BatteryLevel battery_level(int percent);
 void format_battery(char *out, size_t cap, int percent);
+
+// PC telemetry values from musicd's optional "system" object. Unavailable
+// sensors are passed as available=false and render as "--".
+void format_percent(char *out, size_t cap, bool available, float percent);
+void format_temp(char *out, size_t cap, bool available, float celsius);
+void format_storage(char *out, size_t cap, bool available, uint32_t used_mib,
+                    uint32_t total_mib);
+void format_uptime(char *out, size_t cap, bool available, uint32_t seconds);
+
+constexpr int SETTINGS_BRIGHTNESS_MIN = 40;
+constexpr int SETTINGS_BRIGHTNESS_MAX = 255;
+constexpr uint32_t SETTINGS_DIM_DEFAULT_MS = 30000;
+constexpr uint32_t SETTINGS_OFF_DEFAULT_MS = 0;
+
+enum class BackgroundStyle : uint8_t { Solid = 0, Gradient = 1 };
+
+bool validBrightness(int brightness);
+bool validDimMs(uint32_t dim_ms);
+bool validOffMs(uint32_t off_ms);
+bool validBackground(int background);
+// Renders 0 as "Выкл", whole minutes as "N мин", otherwise seconds "N с".
+void format_dim(char *out, size_t cap, uint32_t dim_ms);
+const char *background_name(BackgroundStyle style);
+
+// User settings edited on the device. Pure model: the firmware persists these
+// fields in NVS and applies them to the display/screen timer.
+struct Settings {
+  static constexpr uint8_t ROW_COUNT = 4;
+
+  int brightness = 200;  // 0..255 hardware backlight, kept above dim level
+  uint32_t dimMs = SETTINGS_DIM_DEFAULT_MS;  // 0 disables auto-dim
+  uint32_t offMs = SETTINGS_OFF_DEFAULT_MS;  // 0 disables auto-off
+  BackgroundStyle background = BackgroundStyle::Solid;
+  uint8_t row = 0;  // 0 = brightness, 1 = dim, 2 = auto-off, 3 = background
+
+  // Sets fallback defaults (validated) and selects the first row.
+  void configure(int default_brightness, uint32_t default_dim_ms,
+                 uint32_t default_off_ms = SETTINGS_OFF_DEFAULT_MS,
+                 int default_background = 0);
+  // Applies valid persisted values, ignoring invalid ones.
+  void restore(int stored_brightness, uint32_t stored_dim_ms,
+               uint32_t stored_off_ms = SETTINGS_OFF_DEFAULT_MS, int stored_background = 0);
+  void nextRow();
+  // Cycles the selected row to its next value; returns true if it changed.
+  bool changeSelected();
+};
 
 enum class ScreenLevel : uint8_t { Awake, Dimmed, Off };
 
@@ -67,6 +119,10 @@ class ScreenTimer {
 
   // Resets the timer and wakes the screen (e.g. a track change).
   void activity(uint32_t now);
+  // Changes the auto-dim delay (0 disables it) and restarts idle timing.
+  void setDimMs(uint32_t dim_ms, uint32_t now);
+  // Changes both delays (0 disables the corresponding stage) and restarts idle timing.
+  void setTimers(uint32_t dim_ms, uint32_t off_ms, uint32_t now);
   ScreenLevel update(uint32_t now);
   // Returns true when this press only woke the screen and must be consumed.
   bool press(uint32_t now);
@@ -91,6 +147,25 @@ class HoldButton {
  private:
   uint32_t pressMs_ = 0;
   bool holdSent_ = false;
+};
+
+// Small pure navigation model for an on-screen list (screens menu).
+class Menu {
+ public:
+  // Opens the menu with `current` highlighted; count == 0 keeps it closed.
+  void open(uint8_t current, uint8_t count);
+  void close();
+  bool is_open() const { return open_; }
+  uint8_t highlight() const { return highlight_; }
+  uint8_t count() const { return count_; }
+  void next();
+  // Returns the highlighted item and closes the menu.
+  uint8_t select();
+
+ private:
+  bool open_ = false;
+  uint8_t highlight_ = 0;
+  uint8_t count_ = 0;
 };
 
 constexpr size_t ART_HASH_CAP = 20;

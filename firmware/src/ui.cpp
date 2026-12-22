@@ -55,10 +55,18 @@ constexpr uint8_t DIM_BRIGHTNESS = 30;
 constexpr uint32_t BATTERY_POLL_MS = 5000;
 constexpr uint32_t COLOR_WARN = 0xF87171;
 
-enum Mode : uint8_t { MODE_MESSAGE, MODE_TRACK };
-
-Mode mode = MODE_MESSAGE;
 music_core::ScreenLevel screenLevel = music_core::ScreenLevel::Awake;
+int baseBrightness = 200;
+
+void applyBrightness() {
+  uint8_t brightness = static_cast<uint8_t>(baseBrightness);
+  if (screenLevel == music_core::ScreenLevel::Dimmed) {
+    brightness = DIM_BRIGHTNESS;
+  } else if (screenLevel == music_core::ScreenLevel::Off) {
+    brightness = 0;
+  }
+  M5.Display.setBrightness(brightness);
+}
 
 LGFX_Sprite titleSpr(&M5.Display);
 LGFX_Sprite artistSpr(&M5.Display);
@@ -86,44 +94,59 @@ uint32_t lastBatteryMs = 0;
 
 uint32_t bgTop = COLOR_BG;
 uint32_t bgBottom = COLOR_BG;
+uint16_t rowBuf[SCREEN_W];
 
 int spriteTextWidth(const char *text, void *ctx) {
   return static_cast<LGFX_Sprite *>(ctx)->textWidth(text);
 }
 
-// Same interpolation as M5GFX's vertical gradient (y / height).
-uint32_t bgColorAt(int y) {
-  if (y <= 0) return bgTop;
-  if (y >= SCREEN_H) return bgBottom;
-  auto mix = [y](uint32_t top, uint32_t bottom) {
-    return (top * (SCREEN_H - y) + bottom * y) / SCREEN_H;
-  };
-  return (mix((bgTop >> 16) & 0xFF, (bgBottom >> 16) & 0xFF) << 16) |
-         (mix((bgTop >> 8) & 0xFF, (bgBottom >> 8) & 0xFF) << 8) |
-         mix(bgTop & 0xFF, bgBottom & 0xFF);
+void fillRowBuffer(int x0, int y, int w) {
+  for (int i = 0; i < w; i++) {
+    const uint32_t c = music_core::gradient_pixel(bgTop, bgBottom, x0 + i, y, SCREEN_H);
+    rowBuf[i] = static_cast<uint16_t>(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) |
+                                      ((c >> 3) & 0x001F));
+  }
 }
 
 void fillBackgroundRect(int x, int y, int w, int h) {
   auto &d = M5.Display;
   if (bgTop == bgBottom) {
     d.fillRect(x, y, w, h, bgTop);
-  } else {
-    d.fillGradientRect(x, y, w, h, bgColorAt(y), bgColorAt(y + h), m5gfx::VLINEAR);
+    return;
   }
+  const bool prevSwap = d.getSwapBytes();
+  d.setSwapBytes(true);
+  d.startWrite();
+  for (int row = 0; row < h; row++) {
+    fillRowBuffer(x, y + row, w);
+    d.pushImage(x, y + row, w, 1, rowBuf);
+  }
+  d.endWrite();
+  d.setSwapBytes(prevSwap);
 }
 
 // Fills a text sprite with the slice of the gradient behind it so the sprite
 // can be pushed opaque (fast DMA) without covering the background.
-void fillSpriteBackground(LGFX_Sprite &spr, int y) {
+void fillSpriteBackground(LGFX_Sprite &spr, int x0, int y0) {
   const int w = spr.width();
   const int h = spr.height();
-  for (int row = 0; row < h; row++) {
-    spr.drawFastHLine(0, row, w, bgColorAt(y + row));
+  if (bgTop == bgBottom) {
+    for (int row = 0; row < h; row++) {
+      spr.drawFastHLine(0, row, w, bgTop);
+    }
+    return;
   }
+  const bool prevSwap = spr.getSwapBytes();
+  spr.setSwapBytes(true);
+  for (int row = 0; row < h; row++) {
+    fillRowBuffer(x0, y0 + row, w);
+    spr.pushImage(0, row, w, 1, rowBuf);
+  }
+  spr.setSwapBytes(prevSwap);
 }
 
-void setBackground(const uint8_t *cover) {
-  if (cover) {
+void setBackground(const uint8_t *cover, music_core::BackgroundStyle style) {
+  if (style == music_core::BackgroundStyle::Gradient && cover) {
     const auto g = music_core::cover_gradient(cover, ART_W * ART_H, COLOR_BG);
     bgTop = g.top;
     bgBottom = g.bottom;
@@ -141,7 +164,7 @@ void layoutTitle() {
 }
 
 void redrawTitle() {
-  fillSpriteBackground(titleSpr, TITLE_Y);
+  fillSpriteBackground(titleSpr, COL_X, TITLE_Y);
   titleSpr.setTextColor(COLOR_TEXT);
   if (titleScroll) {
     titleSpr.drawString(titleRaw, -(int)(titleSc.offset + 0.5f), (TITLE_H - TITLE_LINE_H) / 2);
@@ -154,7 +177,7 @@ void redrawTitle() {
 }
 
 void redrawArtist() {
-  fillSpriteBackground(artistSpr, ARTIST_Y);
+  fillSpriteBackground(artistSpr, COL_X, ARTIST_Y);
   if (artistRaw[0]) {
     artistSpr.setTextColor(COLOR_TEXT);
     int x = artistScroll ? -(int)(artistSc.offset + 0.5f) : 0;
@@ -186,7 +209,7 @@ void redrawProgress(int fillW) {
 }
 
 void redrawFooter(bool playing, const char *timeLine) {
-  fillSpriteBackground(footerSpr, FOOTER_Y);
+  fillSpriteBackground(footerSpr, COL_X, FOOTER_Y);
   if (playing) {
     footerSpr.fillTriangle(1, 2, 1, 12, 9, 7, COLOR_ACCENT);
   } else {
@@ -334,7 +357,6 @@ void begin() {
 }
 
 void showMessage(const char *title, const char *subtitle) {
-  mode = MODE_MESSAGE;
   auto &d = M5.Display;
   d.fillScreen(COLOR_BG);
   d.setTextWrap(false);
@@ -355,10 +377,10 @@ void showMessage(const char *title, const char *subtitle) {
   d.unloadFont();
 }
 
-void renderTrack(const PlayerState &s, const uint8_t *rgb565) {
-  mode = MODE_TRACK;
+void renderTrack(const PlayerState &s, const uint8_t *rgb565,
+                 music_core::BackgroundStyle style) {
   const uint8_t *cover = s.hasTrack ? rgb565 : nullptr;
-  setBackground(cover);
+  setBackground(cover, style);
   fillBackgroundRect(0, 0, SCREEN_W, SCREEN_H);
   updateBattery(millis(), true);
   drawCover(cover);
@@ -370,7 +392,7 @@ void renderTrack(const PlayerState &s, const uint8_t *rgb565) {
     artistRaw[0] = '\0';
     titleScroll = false;
     artistScroll = false;
-    fillSpriteBackground(artistSpr, 60);
+    fillSpriteBackground(artistSpr, COL_X, 60);
     artistSpr.setTextColor(COLOR_TEXT);
     const char *text = "Ничего не играет";
     int w = artistSpr.textWidth(text);
@@ -400,25 +422,58 @@ void renderTrack(const PlayerState &s, const uint8_t *rgb565) {
   updateBottom(s, millis(), true);
 }
 
+void setBaseBrightness(int brightness) {
+  if (brightness < 0) brightness = 0;
+  if (brightness > 255) brightness = 255;
+  baseBrightness = brightness;
+  applyBrightness();
+}
+
 void setScreenLevel(music_core::ScreenLevel level) {
   if (level == screenLevel) return;
   screenLevel = level;
-  uint8_t brightness = SCREEN_BRIGHTNESS;
-  if (level == music_core::ScreenLevel::Dimmed) {
-    brightness = DIM_BRIGHTNESS;
-  } else if (level == music_core::ScreenLevel::Off) {
-    brightness = 0;
+  applyBrightness();
+}
+
+void drawMenu(uint8_t highlighted) {
+  const uint8_t count = screenCount();
+  if (count == 0) return;
+  constexpr int PAD = 10;
+  constexpr int W = 152;
+  const int rowH = count > 4 ? (SCREEN_H - 2 * PAD) / count : 26;
+  const int H = 2 * PAD + count * rowH;
+  const int X = (SCREEN_W - W) / 2;
+  const int Y = (SCREEN_H - H) / 2;
+  auto &d = M5.Display;
+  d.fillRoundRect(X, Y, W, H, 8, COLOR_SURFACE);
+  d.drawRoundRect(X, Y, W, H, 8, COLOR_ACCENT);
+  d.setTextWrap(false);
+  d.loadFont(_binary_fonts_font_body_vlw_start);
+  for (uint8_t i = 0; i < count; i++) {
+    const int rowY = Y + PAD + i * rowH;
+    if (i == highlighted) {
+      d.fillRoundRect(X + 6, rowY, W - 12, rowH - 2, 5, COLOR_TRACK);
+      d.fillRect(X + 6, rowY, 3, rowH - 2, COLOR_ACCENT);
+    }
+    d.setTextColor(i == highlighted ? COLOR_TEXT : COLOR_DIM);
+    const char *title = screens()[i].title;
+    const int tw = d.textWidth(title);
+    d.drawString(title, X + (W - tw) / 2, rowY + 3);
   }
-  M5.Display.setBrightness(brightness);
+  d.unloadFont();
 }
 
-void refreshTrack(const PlayerState &s) {
-  if (mode != MODE_TRACK || !s.hasTrack) return;
-  updateBottom(s, millis(), true);
+void renderMultimedia(const ScreenContext &ctx) {
+  renderTrack(*ctx.state, ctx.art, ctx.settings->background);
 }
 
-void tick(const PlayerState &s) {
-  if (mode != MODE_TRACK) return;
+void refreshMultimedia(const ScreenContext &ctx) {
+  if (!ctx.state->hasTrack) return;
+  updateBottom(*ctx.state, millis(), true);
+}
+
+void tickMultimedia(const ScreenContext &ctx) {
+  const PlayerState &s = *ctx.state;
   uint32_t now = millis();
   updateBattery(now, false);
   if (!s.hasTrack) return;
@@ -426,6 +481,145 @@ void tick(const PlayerState &s) {
   if (now - lastBottomMs >= BOTTOM_TICK_MS) {
     updateBottom(s, now, false);
   }
+}
+
+void drawSystemContent(const SystemState &sys) {
+  auto &d = M5.Display;
+  fillBackgroundRect(0, 20, SCREEN_W, SCREEN_H - 20);
+  d.setTextWrap(false);
+  if (!sys.valid) {
+    d.loadFont(_binary_fonts_font_body_vlw_start);
+    d.setTextColor(COLOR_DIM);
+    const char *text = "Нет данных ПК";
+    int w = d.textWidth(text);
+    d.drawString(text, (SCREEN_W - w) / 2, 60);
+    d.unloadFont();
+    return;
+  }
+
+  char cpu[16];
+  char temp[16];
+  char ram[32];
+  char disk[32];
+  char uptime[24];
+  music_core::format_percent(cpu, sizeof(cpu), sys.hasCpu, sys.cpu);
+  music_core::format_temp(temp, sizeof(temp), sys.hasTemp, sys.temp);
+  music_core::format_storage(ram, sizeof(ram), sys.hasRam, sys.ramUsedMiB, sys.ramTotalMiB);
+  music_core::format_storage(disk, sizeof(disk), sys.hasDisk, sys.diskUsedMiB,
+                             sys.diskTotalMiB);
+  music_core::format_uptime(uptime, sizeof(uptime), sys.hasUptime, sys.uptime);
+
+  static const char *const LABELS[] = {"CPU", "Температура", "Память", "Диск", "Аптайм"};
+  const char *values[] = {cpu, temp, ram, disk, uptime};
+  constexpr int ROW_Y = 24;
+  constexpr int ROW_H = 21;
+  d.loadFont(_binary_fonts_font_body_vlw_start);
+  for (int i = 0; i < 5; i++) {
+    const int y = ROW_Y + i * ROW_H;
+    d.setTextColor(COLOR_DIM);
+    d.drawString(LABELS[i], 10, y);
+    d.setTextColor(COLOR_TEXT);
+    const int vw = d.textWidth(values[i]);
+    d.drawString(values[i], SCREEN_W - 10 - vw, y);
+    if (i < 4) d.fillRect(10, y + 18, SCREEN_W - 20, 1, COLOR_TRACK);
+  }
+  d.unloadFont();
+}
+
+void renderSystem(const ScreenContext &ctx) {
+  setBackground(ctx.art, ctx.settings->background);
+  fillBackgroundRect(0, 0, SCREEN_W, SCREEN_H);
+  updateBattery(millis(), true);
+  auto &d = M5.Display;
+  d.setTextWrap(false);
+  d.loadFont(_binary_fonts_font_small_vlw_start);
+  d.setTextColor(COLOR_DIM);
+  d.drawString("Система", 8, 5);
+  d.unloadFont();
+  drawSystemContent(ctx.state->system);
+}
+
+void refreshSystem(const ScreenContext &ctx) {
+  drawSystemContent(ctx.state->system);
+}
+
+void tickChrome(const ScreenContext &) {
+  updateBattery(millis(), false);
+}
+
+void drawSettingsContent(const music_core::Settings &s) {
+  auto &d = M5.Display;
+  fillBackgroundRect(0, 20, SCREEN_W, SCREEN_H - 20);
+  d.setTextWrap(false);
+
+  char bright[8];
+  char dim[16];
+  char off[16];
+  snprintf(bright, sizeof(bright), "%d", s.brightness);
+  music_core::format_dim(dim, sizeof(dim), s.dimMs);
+  music_core::format_dim(off, sizeof(off), s.offMs);
+  static const char *const LABELS[] = {"Яркость", "Автозатемнение", "Автовыключение",
+                                       "Фон"};
+  const char *values[] = {bright, dim, off, music_core::background_name(s.background)};
+
+  constexpr int ROW_Y = 20;
+  constexpr int ROW_H = 24;
+  d.loadFont(_binary_fonts_font_body_vlw_start);
+  for (int i = 0; i < music_core::Settings::ROW_COUNT; i++) {
+    const int y = ROW_Y + i * ROW_H;
+    const bool selected = i == s.row;
+    if (selected) {
+      d.fillRoundRect(8, y - 1, SCREEN_W - 16, 22, 5, COLOR_SURFACE);
+      d.fillRect(8, y - 1, 3, 22, COLOR_ACCENT);
+    }
+    d.setTextColor(selected ? COLOR_TEXT : COLOR_DIM);
+    d.drawString(LABELS[i], 18, y);
+    d.setTextColor(selected ? COLOR_ACCENT : COLOR_TEXT);
+    const int vw = d.textWidth(values[i]);
+    d.drawString(values[i], SCREEN_W - 18 - vw, y);
+  }
+  d.unloadFont();
+
+  d.loadFont(_binary_fonts_font_small_vlw_start);
+  d.setTextColor(COLOR_FAINT);
+  const char *hint = "B — строка, A — изменить";
+  const int hw = d.textWidth(hint);
+  d.drawString(hint, (SCREEN_W - hw) / 2, 117);
+  d.unloadFont();
+}
+
+void renderSettings(const ScreenContext &ctx) {
+  setBackground(ctx.art, ctx.settings->background);
+  fillBackgroundRect(0, 0, SCREEN_W, SCREEN_H);
+  updateBattery(millis(), true);
+  auto &d = M5.Display;
+  d.setTextWrap(false);
+  d.loadFont(_binary_fonts_font_small_vlw_start);
+  d.setTextColor(COLOR_DIM);
+  d.drawString("Настройки", 8, 5);
+  d.unloadFont();
+  drawSettingsContent(*ctx.settings);
+}
+
+void refreshSettings(const ScreenContext &ctx) {
+  drawSettingsContent(*ctx.settings);
+}
+
+const Screen SCREENS[] = {
+    {ScreenId::Multimedia, "Мультимедиа", renderMultimedia, refreshMultimedia,
+     tickMultimedia},
+    {ScreenId::System, "Система", renderSystem, refreshSystem, tickChrome},
+    {ScreenId::Settings, "Настройки", renderSettings, refreshSettings, tickChrome},
+};
+
+static_assert(sizeof(SCREENS) / sizeof(SCREENS[0]) <= 255, "too many screens");
+
+const Screen *screens() {
+  return SCREENS;
+}
+
+uint8_t screenCount() {
+  return static_cast<uint8_t>(sizeof(SCREENS) / sizeof(SCREENS[0]));
 }
 
 }  // namespace ui

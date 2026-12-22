@@ -315,6 +315,41 @@ BgGradient cover_gradient(const uint8_t *rgb565, size_t pixels, uint32_t fallbac
   return {top, bottom};
 }
 
+uint32_t gradient_pixel(uint32_t top, uint32_t bottom, int x, int y, int height) {
+  if (top == bottom) return top;
+  if (height < 2) return top;
+  if (y < 0) y = 0;
+  if (y >= height) y = height - 1;
+
+  static const uint8_t BAYER[4][4] = {
+      {0, 8, 2, 10},
+      {12, 4, 14, 6},
+      {3, 11, 1, 9},
+      {15, 7, 13, 5},
+  };
+  const uint32_t bx = static_cast<uint32_t>(((x % 4) + 4) % 4);
+  const uint32_t bayer = BAYER[static_cast<uint32_t>(y) & 3u][bx];
+  const uint32_t den = static_cast<uint32_t>(height - 1);
+  const uint32_t row = static_cast<uint32_t>(y);
+  const uint32_t D = den * 255u;
+
+  // Ordered-dither each channel straight to the panel's RGB565 precision
+  // (5 bits red/blue, 6 bits green), then expand back to 8 bits per channel.
+  auto channel = [&](uint32_t top_c, uint32_t bottom_c, uint32_t levels) -> uint32_t {
+    const uint32_t num = top_c * (den - row) + bottom_c * row;
+    const uint32_t scaled = num * (levels - 1u) * 16u;
+    const uint32_t threshold = bayer * D;
+    uint32_t level = (2u * (scaled + threshold) + D) / (32u * D);
+    if (level >= levels) level = levels - 1u;
+    return levels == 32u ? ((level << 3) | (level >> 2)) : ((level << 2) | (level >> 4));
+  };
+
+  const uint32_t r = channel((top >> 16) & 0xFF, (bottom >> 16) & 0xFF, 32u);
+  const uint32_t g = channel((top >> 8) & 0xFF, (bottom >> 8) & 0xFF, 64u);
+  const uint32_t b = channel(top & 0xFF, bottom & 0xFF, 32u);
+  return (r << 16) | (g << 8) | b;
+}
+
 BatteryLevel battery_level(int percent) {
   if (percent < 0) return BatteryLevel::Unknown;
   if (percent <= 10) return BatteryLevel::Empty;
@@ -334,19 +369,192 @@ void format_battery(char *out, size_t cap, int percent) {
   snprintf(out, cap, "%d%%", percent);
 }
 
+void format_percent(char *out, size_t cap, bool available, float percent) {
+  if (!out || cap == 0) return;
+  if (!available) {
+    snprintf(out, cap, "--");
+    return;
+  }
+  if (percent < 0.0f) percent = 0.0f;
+  if (percent > 100.0f) percent = 100.0f;
+  snprintf(out, cap, "%.0f%%", percent);
+}
+
+void format_temp(char *out, size_t cap, bool available, float celsius) {
+  if (!out || cap == 0) return;
+  if (!available) {
+    snprintf(out, cap, "--");
+    return;
+  }
+  snprintf(out, cap, "%.1f °C", celsius);
+}
+
+void format_storage(char *out, size_t cap, bool available, uint32_t used_mib,
+                    uint32_t total_mib) {
+  if (!out || cap == 0) return;
+  if (!available || total_mib == 0) {
+    snprintf(out, cap, "--");
+    return;
+  }
+  if (used_mib > total_mib) used_mib = total_mib;
+  if (total_mib > 1024) {
+    snprintf(out, cap, "%.1f / %.1f ГБ", used_mib / 1024.0f, total_mib / 1024.0f);
+  } else {
+    snprintf(out, cap, "%u / %u МБ", static_cast<unsigned>(used_mib),
+             static_cast<unsigned>(total_mib));
+  }
+}
+
+void format_uptime(char *out, size_t cap, bool available, uint32_t seconds) {
+  if (!out || cap == 0) return;
+  if (!available) {
+    snprintf(out, cap, "--");
+    return;
+  }
+  if (seconds < 60) {
+    snprintf(out, cap, "%u с", static_cast<unsigned>(seconds));
+  } else if (seconds < 3600) {
+    snprintf(out, cap, "%u мин", static_cast<unsigned>(seconds / 60));
+  } else if (seconds < 86400) {
+    snprintf(out, cap, "%u ч %u мин", static_cast<unsigned>(seconds / 3600),
+             static_cast<unsigned>((seconds % 3600) / 60));
+  } else {
+    snprintf(out, cap, "%u д %u ч", static_cast<unsigned>(seconds / 86400),
+             static_cast<unsigned>((seconds % 86400) / 3600));
+  }
+}
+
+namespace {
+
+constexpr int BRIGHTNESS_OPTIONS[] = {40, 80, 120, 160, 200, 255};
+constexpr uint32_t DIM_OPTIONS[] = {0, 15000, 30000, 60000, 120000};
+constexpr uint32_t OFF_OPTIONS[] = {0, 60000, 300000, 900000};
+
+uint32_t next_option(const uint32_t *options, size_t count, uint32_t current) {
+  for (size_t i = 0; i < count; i++) {
+    if (options[i] == current) return options[(i + 1) % count];
+  }
+  return options[0];
+}
+
+}  // namespace
+
+bool validBrightness(int brightness) {
+  return brightness >= SETTINGS_BRIGHTNESS_MIN && brightness <= SETTINGS_BRIGHTNESS_MAX;
+}
+
+bool validDimMs(uint32_t dim_ms) {
+  for (uint32_t option : DIM_OPTIONS) {
+    if (dim_ms == option) return true;
+  }
+  return false;
+}
+
+bool validOffMs(uint32_t off_ms) {
+  for (uint32_t option : OFF_OPTIONS) {
+    if (off_ms == option) return true;
+  }
+  return false;
+}
+
+bool validBackground(int background) {
+  return background == static_cast<int>(BackgroundStyle::Solid) ||
+         background == static_cast<int>(BackgroundStyle::Gradient);
+}
+
+void format_dim(char *out, size_t cap, uint32_t dim_ms) {
+  if (!out || cap == 0) return;
+  if (dim_ms == 0) {
+    snprintf(out, cap, "Выкл");
+  } else if (dim_ms >= 60000 && dim_ms % 60000 == 0) {
+    snprintf(out, cap, "%u мин", static_cast<unsigned>(dim_ms / 60000));
+  } else {
+    snprintf(out, cap, "%u с", static_cast<unsigned>(dim_ms / 1000));
+  }
+}
+
+const char *background_name(BackgroundStyle style) {
+  return style == BackgroundStyle::Gradient ? "Градиент" : "Сплошной";
+}
+
+void Settings::configure(int default_brightness, uint32_t default_dim_ms,
+                         uint32_t default_off_ms, int default_background) {
+  brightness = validBrightness(default_brightness) ? default_brightness : 200;
+  dimMs = validDimMs(default_dim_ms) ? default_dim_ms : SETTINGS_DIM_DEFAULT_MS;
+  offMs = validOffMs(default_off_ms) ? default_off_ms : SETTINGS_OFF_DEFAULT_MS;
+  background = validBackground(default_background)
+                   ? static_cast<BackgroundStyle>(default_background)
+                   : BackgroundStyle::Solid;
+  row = 0;
+}
+
+void Settings::restore(int stored_brightness, uint32_t stored_dim_ms, uint32_t stored_off_ms,
+                       int stored_background) {
+  if (validBrightness(stored_brightness)) brightness = stored_brightness;
+  if (validDimMs(stored_dim_ms)) dimMs = stored_dim_ms;
+  if (validOffMs(stored_off_ms)) offMs = stored_off_ms;
+  if (validBackground(stored_background)) {
+    background = static_cast<BackgroundStyle>(stored_background);
+  }
+}
+
+void Settings::nextRow() {
+  row = static_cast<uint8_t>((row + 1) % ROW_COUNT);
+}
+
+bool Settings::changeSelected() {
+  if (row == 0) {
+    int next = BRIGHTNESS_OPTIONS[0];
+    for (int option : BRIGHTNESS_OPTIONS) {
+      if (option > brightness) {
+        next = option;
+        break;
+      }
+    }
+    if (next == brightness) return false;
+    brightness = next;
+    return true;
+  }
+  if (row == 1) {
+    uint32_t next = next_option(DIM_OPTIONS, sizeof(DIM_OPTIONS) / sizeof(DIM_OPTIONS[0]), dimMs);
+    if (next == dimMs) return false;
+    dimMs = next;
+    return true;
+  }
+  if (row == 2) {
+    uint32_t next = next_option(OFF_OPTIONS, sizeof(OFF_OPTIONS) / sizeof(OFF_OPTIONS[0]), offMs);
+    if (next == offMs) return false;
+    offMs = next;
+    return true;
+  }
+  background = background == BackgroundStyle::Solid ? BackgroundStyle::Gradient
+                                                    : BackgroundStyle::Solid;
+  return true;
+}
+
 ScreenTimer::ScreenTimer(uint32_t dim_ms, uint32_t off_ms)
     : dim_ms_(dim_ms), off_ms_(off_ms) {}
 
 ScreenLevel ScreenTimer::level_at(uint32_t now) const {
   uint32_t idle = now - last_activity_ms_;
   if (off_ms_ != 0 && idle >= off_ms_) return ScreenLevel::Off;
-  if (idle >= dim_ms_) return ScreenLevel::Dimmed;
+  if (dim_ms_ != 0 && idle >= dim_ms_) return ScreenLevel::Dimmed;
   return ScreenLevel::Awake;
 }
 
 void ScreenTimer::activity(uint32_t now) {
   last_activity_ms_ = now;
   level_ = ScreenLevel::Awake;
+}
+
+void ScreenTimer::setDimMs(uint32_t dim_ms, uint32_t now) {
+  setTimers(dim_ms, off_ms_, now);
+}
+
+void ScreenTimer::setTimers(uint32_t dim_ms, uint32_t off_ms, uint32_t now) {
+  dim_ms_ = dim_ms;
+  off_ms_ = off_ms;
+  activity(now);
 }
 
 ScreenLevel ScreenTimer::update(uint32_t now) {
@@ -380,6 +588,31 @@ ButtonAction HoldButton::release() {
   pressMs_ = 0;
   holdSent_ = false;
   return action;
+}
+
+void Menu::open(uint8_t current, uint8_t count) {
+  if (count == 0) {
+    close();
+    return;
+  }
+  open_ = true;
+  count_ = count;
+  highlight_ = current < count ? current : 0;
+}
+
+void Menu::close() {
+  open_ = false;
+}
+
+void Menu::next() {
+  if (!open_ || count_ == 0) return;
+  highlight_ = static_cast<uint8_t>((highlight_ + 1) % count_);
+}
+
+uint8_t Menu::select() {
+  const uint8_t item = highlight_;
+  close();
+  return item;
 }
 
 namespace {

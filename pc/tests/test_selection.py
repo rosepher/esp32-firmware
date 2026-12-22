@@ -3,6 +3,16 @@ import unittest
 
 from support import MusicdInstance, player, state
 
+SYSTEM_KEYS = {
+    "cpu",
+    "temp",
+    "ram_used",
+    "ram_total",
+    "disk_used",
+    "disk_total",
+    "uptime",
+}
+
 
 class SelectionTest(unittest.IsolatedAsyncioTestCase):
     async def start(self, *players, interval=0.05):
@@ -24,6 +34,9 @@ class SelectionTest(unittest.IsolatedAsyncioTestCase):
             )
         )
         data = await inst.wait_state(lambda s: s["status"] == "Playing")
+        system = data.pop("system", None)
+        self.assertIsInstance(system, dict)
+        self.assertEqual(set(system), SYSTEM_KEYS)
         self.assertEqual(
             data,
             {
@@ -107,6 +120,9 @@ class SelectionTest(unittest.IsolatedAsyncioTestCase):
     async def test_no_players_or_silent_from_start_is_stopped(self):
         inst = await self.start()
         data = await inst.wait_state(lambda s: s["status"] == "Stopped")
+        system = data.pop("system", None)
+        self.assertIsInstance(system, dict)
+        self.assertEqual(set(system), SYSTEM_KEYS)
         self.assertEqual(
             data,
             {
