@@ -53,6 +53,9 @@ void setBaseBrightness(int brightness);
 // Applies the brightness used while the screen is auto-dimmed.
 void setDimBrightness(int brightness);
 
+// Applies the 0xRRGGBB accent color used for selections, progress and values.
+void setAccentColor(uint32_t color);
+
 // Shows or hides the battery indicator (takes effect after a full render).
 void setShowBattery(bool show);
 

@@ -101,6 +101,7 @@ enum class TextKey : uint8_t {
   SettingsAutoOff,
   SettingsBackground,
   SettingsLanguage,
+  SettingsAccent,
   SettingsHint,
   ConnectingWifi,
   ConnectingPc,
@@ -177,26 +178,37 @@ void format_dim(char *out, size_t cap, uint32_t dim_ms,
 const char *background_name(BackgroundStyle style,
                             Language language = Language::Russian);
 
+// Accent colors for selection, progress, menu and values. Default is Teal.
+enum class AccentTheme : uint8_t { Teal = 0, Blue = 1, Violet = 2, Amber = 3, Rose = 4 };
+
+bool validAccentTheme(int theme);
+// Localized palette name shown in Settings: "Бирюзовый" / "Teal", etc.
+const char *accent_name(AccentTheme theme, Language language = Language::Russian);
+// 0xRRGGBB accent color for the theme.
+uint32_t accent_color(AccentTheme theme);
+
 // User settings edited on the device. Pure model: the firmware persists these
 // fields in NVS and applies them to the display/screen timer.
 struct Settings {
-  static constexpr uint8_t ROW_COUNT = 5;
+  static constexpr uint8_t ROW_COUNT = 6;
 
   int brightness = 200;  // 0..255 hardware backlight, kept above dim level
   uint32_t dimMs = SETTINGS_DIM_DEFAULT_MS;  // 0 disables auto-dim
   uint32_t offMs = SETTINGS_OFF_DEFAULT_MS;  // 0 disables auto-off
   BackgroundStyle background = BackgroundStyle::Solid;
   Language language = Language::Russian;
-  uint8_t row = 0;  // 0 = brightness, 1 = dim, 2 = auto-off, 3 = background, 4 = language
+  AccentTheme accent = AccentTheme::Teal;
+  uint8_t row = 0;  // 0 brightness, 1 dim, 2 auto-off, 3 background, 4 language, 5 accent
 
   // Sets fallback defaults (validated) and selects the first row.
   void configure(int default_brightness, uint32_t default_dim_ms,
                  uint32_t default_off_ms = SETTINGS_OFF_DEFAULT_MS,
-                 int default_background = 0, int default_language = 0);
+                 int default_background = 0, int default_language = 0,
+                 int default_accent = 0);
   // Applies valid persisted values, ignoring invalid ones.
   void restore(int stored_brightness, uint32_t stored_dim_ms,
                uint32_t stored_off_ms = SETTINGS_OFF_DEFAULT_MS, int stored_background = 0,
-               int stored_language = 0);
+               int stored_language = 0, int stored_accent = 0);
   void nextRow();
   // Cycles the selected row to its next value; returns true if it changed.
   bool changeSelected();

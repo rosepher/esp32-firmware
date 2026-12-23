@@ -62,8 +62,9 @@ TEXTS = {
             ("alacritty", "2% · 48 МБ"),
         ],
         "settings_title": "Настройки",
-        "settings_labels": ["Яркость", "Автозатемнение", "Автовыключение", "Фон", "Язык"],
-        "settings_values": ["200", "30 с", "5 мин", "Градиент", "Русский"],
+        "settings_labels": ["Яркость", "Автозатемнение", "Автовыключение", "Фон", "Язык",
+                            "Акцент"],
+        "settings_values": ["200", "30 с", "5 мин", "Градиент", "Русский", "Бирюзовый"],
         "settings_hint": "B — строка, A — изменить",
         "display_title": "Экран",
         "display_labels": ["Поворот", "Яркость затемнения", "Автовозврат", "Батарея",
@@ -97,8 +98,9 @@ TEXTS = {
             ("alacritty", "2% · 48 MB"),
         ],
         "settings_title": "Settings",
-        "settings_labels": ["Brightness", "Auto-dim", "Auto-off", "Background", "Language"],
-        "settings_values": ["200", "30 s", "5 min", "Gradient", "English"],
+        "settings_labels": ["Brightness", "Auto-dim", "Auto-off", "Background", "Language",
+                            "Accent"],
+        "settings_values": ["200", "30 s", "5 min", "Gradient", "English", "Teal"],
         "settings_hint": "B — next row, A — change",
         "display_title": "Display",
         "display_labels": ["Rotation", "Dim brightness", "Auto-return", "Battery", "Disk"],
@@ -397,21 +399,21 @@ def render_settings(fonts: dict[str, VFont], bg: Image.Image, lang: str) -> Imag
 
     labels = texts["settings_labels"]
     values = texts["settings_values"]
-    selected = 4
+    selected = 5
     draw = ImageDraw.Draw(canvas)
     for i, (label, value) in enumerate(zip(labels, values)):
-        y = 20 + i * 19
+        y = 18 + i * 17
         if i == selected:
-            draw.rounded_rectangle([8, y - 1, W - 9, y + 16], radius=5,
+            draw.rounded_rectangle([8, y - 1, W - 9, y + 14], radius=5,
                                    fill=rgb(COLOR_SURFACE))
-            draw.rectangle([8, y - 1, 10, y + 16], fill=rgb(COLOR_ACCENT))
+            draw.rectangle([8, y - 1, 10, y + 14], fill=rgb(COLOR_ACCENT))
         body.draw(canvas, 18, y, label, rgb(COLOR_TEXT if i == selected else COLOR_DIM))
         value_w = body.width(value)
         body.draw(canvas, W - 18 - value_w, y, value,
                   rgb(COLOR_ACCENT if i == selected else COLOR_TEXT))
     hint = texts["settings_hint"]
     hint_w = small.width(hint)
-    small.draw(canvas, (W - hint_w) // 2, 117, hint, rgb(COLOR_FAINT))
+    small.draw(canvas, (W - hint_w) // 2, 120, hint, rgb(COLOR_FAINT))
     return panel565(canvas)
 
 

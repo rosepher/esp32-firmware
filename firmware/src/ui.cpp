@@ -44,7 +44,7 @@ constexpr uint32_t COLOR_TRACK = 0x232B38;
 constexpr uint32_t COLOR_TEXT = 0xF2F5F9;
 constexpr uint32_t COLOR_DIM = 0x8E99AB;
 constexpr uint32_t COLOR_FAINT = 0x5E6A7C;
-constexpr uint32_t COLOR_ACCENT = 0x5EEAD4;
+uint32_t accentColor = 0x5EEAD4;
 
 constexpr uint32_t MARQUEE_PAUSE_MS = 1400;
 constexpr float TITLE_SPEED = 26.0f;   // px/s
@@ -245,14 +245,14 @@ void redrawProgress(int fillW) {
   auto &d = M5.Display;
   d.fillRoundRect(COL_X, PROG_Y, COL_W, PROG_H, 2, COLOR_TRACK);
   if (fillW > 0) {
-    d.fillRoundRect(COL_X, PROG_Y, fillW, PROG_H, 2, COLOR_ACCENT);
+    d.fillRoundRect(COL_X, PROG_Y, fillW, PROG_H, 2, accentColor);
   }
 }
 
 void redrawFooter(bool playing, const char *timeLine) {
   fillSpriteBackground(footerSpr, COL_X, FOOTER_Y);
   if (playing) {
-    footerSpr.fillTriangle(1, 2, 1, 12, 9, 7, COLOR_ACCENT);
+    footerSpr.fillTriangle(1, 2, 1, 12, 9, 7, accentColor);
   } else {
     footerSpr.fillRect(2, 2, 3, 10, COLOR_DIM);
     footerSpr.fillRect(6, 2, 3, 10, COLOR_DIM);
@@ -301,7 +301,7 @@ void redrawBattery(int percent) {
   char label[8];
   music_core::format_battery(label, sizeof(label), percent);
   const auto level = music_core::battery_level(percent);
-  uint32_t color = COLOR_ACCENT;
+  uint32_t color = accentColor;
   if (level == music_core::BatteryLevel::Unknown) {
     color = COLOR_FAINT;
   } else if (level == music_core::BatteryLevel::Empty ||
@@ -565,7 +565,7 @@ void redrawHomeProgress(int fillW) {
   auto &d = M5.Display;
   d.fillRoundRect(HOME_COL_X, HOME_PROG_Y, HOME_COL_W, PROG_H, 2, COLOR_TRACK);
   if (fillW > 0) {
-    d.fillRoundRect(HOME_COL_X, HOME_PROG_Y, fillW, PROG_H, 2, COLOR_ACCENT);
+    d.fillRoundRect(HOME_COL_X, HOME_PROG_Y, fillW, PROG_H, 2, accentColor);
   }
 }
 
@@ -809,6 +809,8 @@ void setDimBrightness(int brightness) {
   if (screenLevel == music_core::ScreenLevel::Dimmed) applyBrightness();
 }
 
+void setAccentColor(uint32_t color) { accentColor = color & 0xFFFFFFu; }
+
 void setShowBattery(bool show) { showBattery = show; }
 
 void applyRotation(bool flipped) {
@@ -832,14 +834,14 @@ void drawMenu(uint8_t highlighted, music_core::Language language) {
   const int Y = (SCREEN_H - H) / 2;
   auto &d = M5.Display;
   d.fillRoundRect(X, Y, W, H, 8, COLOR_SURFACE);
-  d.drawRoundRect(X, Y, W, H, 8, COLOR_ACCENT);
+  d.drawRoundRect(X, Y, W, H, 8, accentColor);
   d.setTextWrap(false);
   d.loadFont(_binary_fonts_font_body_vlw_start);
   for (uint8_t i = 0; i < count; i++) {
     const int rowY = Y + PAD + i * rowH;
     if (i == highlighted) {
       d.fillRoundRect(X + 6, rowY, W - 12, rowH - 2, 5, COLOR_TRACK);
-      d.fillRect(X + 6, rowY, 3, rowH - 2, COLOR_ACCENT);
+      d.fillRect(X + 6, rowY, 3, rowH - 2, accentColor);
     }
     d.setTextColor(i == highlighted ? COLOR_TEXT : COLOR_DIM);
     const char *title = screens()[i].title(language);
@@ -1059,13 +1061,15 @@ void drawSettingsContent(const music_core::Settings &s) {
       music_core::text(music_core::TextKey::SettingsAutoOff, language),
       music_core::text(music_core::TextKey::SettingsBackground, language),
       music_core::text(music_core::TextKey::SettingsLanguage, language),
+      music_core::text(music_core::TextKey::SettingsAccent, language),
   };
   const char *values[] = {bright, dim, off,
                           music_core::background_name(s.background, language),
-                          music_core::language_name(language)};
+                          music_core::language_name(language),
+                          music_core::accent_name(s.accent, language)};
 
-  constexpr int ROW_Y = 20;
-  constexpr int ROW_H = 19;
+  constexpr int ROW_Y = 18;
+  constexpr int ROW_H = 17;
   constexpr int ROW_BOX_H = ROW_H - 1;
   d.loadFont(_binary_fonts_font_body_vlw_start);
   for (int i = 0; i < music_core::Settings::ROW_COUNT; i++) {
@@ -1073,11 +1077,11 @@ void drawSettingsContent(const music_core::Settings &s) {
     const bool selected = i == s.row;
     if (selected) {
       d.fillRoundRect(8, y - 1, SCREEN_W - 16, ROW_BOX_H, 5, COLOR_SURFACE);
-      d.fillRect(8, y - 1, 3, ROW_BOX_H, COLOR_ACCENT);
+      d.fillRect(8, y - 1, 3, ROW_BOX_H, accentColor);
     }
     d.setTextColor(selected ? COLOR_TEXT : COLOR_DIM);
     d.drawString(labels[i], 18, y);
-    d.setTextColor(selected ? COLOR_ACCENT : COLOR_TEXT);
+    d.setTextColor(selected ? accentColor : COLOR_TEXT);
     const int vw = d.textWidth(values[i]);
     d.drawString(values[i], SCREEN_W - 18 - vw, y);
   }
@@ -1087,7 +1091,7 @@ void drawSettingsContent(const music_core::Settings &s) {
   d.setTextColor(COLOR_FAINT);
   const char *hint = music_core::text(music_core::TextKey::SettingsHint, language);
   const int hw = d.textWidth(hint);
-  d.drawString(hint, (SCREEN_W - hw) / 2, 117);
+  d.drawString(hint, (SCREEN_W - hw) / 2, 120);
   d.unloadFont();
 }
 
@@ -1156,11 +1160,11 @@ void drawDisplayContent(const ScreenContext &ctx) {
     const bool selected = i == opt.row;
     if (selected) {
       d.fillRoundRect(8, y - 1, SCREEN_W - 16, ROW_BOX_H, 5, COLOR_SURFACE);
-      d.fillRect(8, y - 1, 3, ROW_BOX_H, COLOR_ACCENT);
+      d.fillRect(8, y - 1, 3, ROW_BOX_H, accentColor);
     }
     d.setTextColor(selected ? COLOR_TEXT : COLOR_DIM);
     d.drawString(labels[i], 18, y);
-    d.setTextColor(selected ? COLOR_ACCENT : COLOR_TEXT);
+    d.setTextColor(selected ? accentColor : COLOR_TEXT);
     const int vw = d.textWidth(values[i]);
     d.drawString(values[i], SCREEN_W - 18 - vw, y);
   }

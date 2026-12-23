@@ -51,6 +51,8 @@ void test_settings_navigation_and_changes() {
   s.nextRow();
   TEST_ASSERT_EQUAL_UINT8(4, s.row);
   s.nextRow();
+  TEST_ASSERT_EQUAL_UINT8(5, s.row);
+  s.nextRow();
   TEST_ASSERT_EQUAL_UINT8(0, s.row);
 
   // Brightness cycles through presets and wraps around.

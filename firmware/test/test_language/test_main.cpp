@@ -8,7 +8,7 @@ void tearDown() {}
 void test_language_setting() {
   music_core::Settings s;
   s.configure(200, 30000);
-  TEST_ASSERT_EQUAL_UINT8(5, music_core::Settings::ROW_COUNT);
+  TEST_ASSERT_EQUAL_UINT8(6, music_core::Settings::ROW_COUNT);
   TEST_ASSERT_TRUE(s.language == music_core::Language::Russian);
   TEST_ASSERT_TRUE(music_core::validLanguage(0));
   TEST_ASSERT_TRUE(music_core::validLanguage(1));
@@ -31,6 +31,8 @@ void test_language_setting() {
   TEST_ASSERT_TRUE(s.language == music_core::Language::Russian);
   TEST_ASSERT_TRUE(s.changeSelected());
   TEST_ASSERT_TRUE(s.language == music_core::Language::English);
+  s.nextRow();
+  TEST_ASSERT_EQUAL_UINT8(5, s.row);
   s.nextRow();
   TEST_ASSERT_EQUAL_UINT8(0, s.row);
 }
@@ -65,6 +67,7 @@ void test_localized_text() {
       {TextKey::SettingsAutoOff, "Автовыключение", "Auto-off"},
       {TextKey::SettingsBackground, "Фон", "Background"},
       {TextKey::SettingsLanguage, "Язык", "Language"},
+      {TextKey::SettingsAccent, "Акцент", "Accent"},
       {TextKey::SettingsHint, "B — строка, A — изменить", "B — next row, A — change"},
       {TextKey::ConnectingWifi, "Подключение к Wi-Fi", "Connecting to Wi-Fi"},
       {TextKey::ConnectingPc, "Подключение к ПК", "Connecting to PC"},

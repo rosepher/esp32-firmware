@@ -280,6 +280,9 @@ void loadSettings() {
   const int storedLang =
       prefs.isKey("lang") ? prefs.getInt("lang", static_cast<int>(settings.language))
                           : static_cast<int>(settings.language);
+  const int storedAccent =
+      prefs.isKey("accent") ? prefs.getInt("accent", static_cast<int>(settings.accent))
+                            : static_cast<int>(settings.accent);
   const int storedFlip = prefs.getInt("flip", display.flipped ? 1 : 0);
   const int storedDimBrightness =
       prefs.getInt("dim_br", display.dimBrightness);
@@ -288,7 +291,8 @@ void loadSettings() {
   const int storedBattery = prefs.getInt("batt", display.showBattery ? 1 : 0);
   const int storedDisk = prefs.getInt("disk", display.diskIndex);
   prefs.end();
-  settings.restore(storedBrightness, storedDim, storedOff, storedBg, storedLang);
+  settings.restore(storedBrightness, storedDim, storedOff, storedBg, storedLang,
+                   storedAccent);
   display.restore(storedFlip, storedDimBrightness, storedReturn, storedBattery, storedDisk);
 }
 
@@ -303,6 +307,7 @@ void saveSettings() {
   prefs.putUInt("off_ms", settings.offMs);
   prefs.putInt("bg", static_cast<int>(settings.background));
   prefs.putInt("lang", static_cast<int>(settings.language));
+  prefs.putInt("accent", static_cast<int>(settings.accent));
   prefs.end();
 }
 
@@ -322,6 +327,7 @@ void saveDisplaySettings() {
 
 void applyChangedSettings(uint32_t now) {
   ui::setBaseBrightness(settings.brightness);
+  ui::setAccentColor(music_core::accent_color(settings.accent));
   screenTimer.setTimers(settings.dimMs, settings.offMs, now);
   ui::setScreenLevel(screenTimer.update(now));
   saveSettings();
@@ -809,9 +815,11 @@ void handleButtons(uint32_t now, bool powerClicked) {
     if (aClick) {
       const auto prevBg = settings.background;
       const auto prevLang = settings.language;
+      const auto prevAccent = settings.accent;
       if (settings.changeSelected()) {
         applyChangedSettings(now);
-        if (settings.background != prevBg || settings.language != prevLang) {
+        if (settings.background != prevBg || settings.language != prevLang ||
+            settings.accent != prevAccent) {
           renderActiveScreen();
         } else {
           refreshActiveScreen();
@@ -877,6 +885,7 @@ void setup() {
   M5.begin(cfg);
   ui::applyRotation(display.flipped);
   ui::setBaseBrightness(settings.brightness);
+  ui::setAccentColor(music_core::accent_color(settings.accent));
   ui::setDimBrightness(display.dimBrightness);
   ui::setShowBattery(display.showBattery);
   screenTimer.setTimers(settings.dimMs, settings.offMs, millis());

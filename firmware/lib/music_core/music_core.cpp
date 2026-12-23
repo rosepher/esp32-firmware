@@ -536,6 +536,7 @@ const char *const TEXT_RU[] = {
     "Автовыключение",
     "Фон",
     "Язык",
+    "Акцент",
     "B — строка, A — изменить",
     "Подключение к Wi-Fi",
     "Подключение к ПК",
@@ -559,6 +560,7 @@ const char *const TEXT_EN[] = {
     "Auto-off",
     "Background",
     "Language",
+    "Accent",
     "B — next row, A — change",
     "Connecting to Wi-Fi",
     "Connecting to PC",
@@ -739,9 +741,39 @@ const char *background_name(BackgroundStyle style, Language language) {
   return language == Language::English ? "Solid" : "Сплошной";
 }
 
+bool validAccentTheme(int theme) {
+  return theme >= static_cast<int>(AccentTheme::Teal) &&
+         theme <= static_cast<int>(AccentTheme::Rose);
+}
+
+const char *accent_name(AccentTheme theme, Language language) {
+  static const char *const NAMES_RU[] = {"Бирюзовый", "Синий", "Фиолетовый", "Янтарный",
+                                         "Розовый"};
+  static const char *const NAMES_EN[] = {"Teal", "Blue", "Violet", "Amber", "Rose"};
+  const size_t index = static_cast<size_t>(theme);
+  if (index >= sizeof(NAMES_RU) / sizeof(NAMES_RU[0])) return NAMES_RU[0];
+  return (language == Language::English ? NAMES_EN : NAMES_RU)[index];
+}
+
+uint32_t accent_color(AccentTheme theme) {
+  switch (theme) {
+    case AccentTheme::Blue:
+      return 0x60A5FA;
+    case AccentTheme::Violet:
+      return 0xA78BFA;
+    case AccentTheme::Amber:
+      return 0xFBBF24;
+    case AccentTheme::Rose:
+      return 0xFB7185;
+    case AccentTheme::Teal:
+    default:
+      return 0x5EEAD4;
+  }
+}
+
 void Settings::configure(int default_brightness, uint32_t default_dim_ms,
                          uint32_t default_off_ms, int default_background,
-                         int default_language) {
+                         int default_language, int default_accent) {
   brightness = validBrightness(default_brightness) ? default_brightness : 200;
   dimMs = validDimMs(default_dim_ms) ? default_dim_ms : SETTINGS_DIM_DEFAULT_MS;
   offMs = validOffMs(default_off_ms) ? default_off_ms : SETTINGS_OFF_DEFAULT_MS;
@@ -750,11 +782,13 @@ void Settings::configure(int default_brightness, uint32_t default_dim_ms,
                    : BackgroundStyle::Solid;
   language = validLanguage(default_language) ? static_cast<Language>(default_language)
                                              : Language::Russian;
+  accent = validAccentTheme(default_accent) ? static_cast<AccentTheme>(default_accent)
+                                            : AccentTheme::Teal;
   row = 0;
 }
 
 void Settings::restore(int stored_brightness, uint32_t stored_dim_ms, uint32_t stored_off_ms,
-                       int stored_background, int stored_language) {
+                       int stored_background, int stored_language, int stored_accent) {
   if (validBrightness(stored_brightness)) brightness = stored_brightness;
   if (validDimMs(stored_dim_ms)) dimMs = stored_dim_ms;
   if (validOffMs(stored_off_ms)) offMs = stored_off_ms;
@@ -763,6 +797,9 @@ void Settings::restore(int stored_brightness, uint32_t stored_dim_ms, uint32_t s
   }
   if (validLanguage(stored_language)) {
     language = static_cast<Language>(stored_language);
+  }
+  if (validAccentTheme(stored_accent)) {
+    accent = static_cast<AccentTheme>(stored_accent);
   }
 }
 
@@ -800,7 +837,13 @@ bool Settings::changeSelected() {
                                                       : BackgroundStyle::Solid;
     return true;
   }
-  language = language == Language::Russian ? Language::English : Language::Russian;
+  if (row == 4) {
+    language = language == Language::Russian ? Language::English : Language::Russian;
+    return true;
+  }
+  const uint8_t next = (static_cast<uint8_t>(accent) + 1) % 5;
+  if (next == static_cast<uint8_t>(accent)) return false;
+  accent = static_cast<AccentTheme>(next);
   return true;
 }
 
