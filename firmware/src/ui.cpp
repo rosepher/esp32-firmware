@@ -71,6 +71,9 @@ constexpr int HOME_ROW_H = 17;
 constexpr int HOME_COL2_X = 124;
 constexpr int HOME_CLOCK_X = 8;
 constexpr int HOME_CLOCK_W = 64;
+constexpr int HOME_DATE_X = 72;
+constexpr int HOME_DATE_Y = 4;
+constexpr int HOME_DATE_W = 90;
 
 music_core::ScreenLevel screenLevel = music_core::ScreenLevel::Awake;
 int baseBrightness = 200;
@@ -127,6 +130,7 @@ uint32_t lastHomeBottomMs = 0;
 int lastHomeFillW = -1;
 char homeTimeLine[40] = "";
 char homeClockText[8] = "";
+char homeDateText[32] = "";
 uint16_t homeRowBuf[HOME_ART_SIZE];
 
 uint32_t bgTop = COLOR_BG;
@@ -409,22 +413,39 @@ void drawHomeCover(const uint8_t *rgb565) {
 void drawHomeClock(const ui::ScreenContext &ctx, bool force) {
   const ClockState &clock = ctx.state->telemetry.clock;
   char text[8];
+  char dateText[32];
   const bool valid = clock.valid;
   uint32_t second = 0;
+  music_core::CivilDate date;
   if (valid) {
-    second = music_core::clock_local_seconds(clock.epoch, clock.offset,
-                                             millis() - clock.syncedMs);
+    const uint32_t elapsedMs = millis() - clock.syncedMs;
+    second = music_core::clock_local_seconds(clock.epoch, clock.offset, elapsedMs);
+    date = music_core::clock_local_date(clock.epoch, clock.offset, elapsedMs);
   }
   music_core::format_clock(text, sizeof(text), valid, second);
-  if (!force && strcmp(text, homeClockText) == 0) return;
-  music_core::copy_str(homeClockText, sizeof(homeClockText), text);
-  fillBackgroundRect(HOME_CLOCK_X, 0, HOME_CLOCK_W, 20);
+  music_core::format_date(dateText, sizeof(dateText), valid, date, ctx.settings->language);
+  const bool clockChanged = force || strcmp(text, homeClockText) != 0;
+  const bool dateChanged = force || strcmp(dateText, homeDateText) != 0;
+  if (!clockChanged && !dateChanged) return;
+
   auto &d = M5.Display;
   d.setTextWrap(false);
-  d.loadFont(_binary_fonts_font_title_vlw_start);
-  d.setTextColor(COLOR_TEXT);
-  d.drawString(text, HOME_CLOCK_X, 0);
-  d.unloadFont();
+  if (clockChanged) {
+    music_core::copy_str(homeClockText, sizeof(homeClockText), text);
+    fillBackgroundRect(HOME_CLOCK_X, 0, HOME_CLOCK_W, 20);
+    d.loadFont(_binary_fonts_font_title_vlw_start);
+    d.setTextColor(COLOR_TEXT);
+    d.drawString(text, HOME_CLOCK_X, 0);
+    d.unloadFont();
+  }
+  if (dateChanged) {
+    music_core::copy_str(homeDateText, sizeof(homeDateText), dateText);
+    fillBackgroundRect(HOME_DATE_X, 0, HOME_DATE_W, 20);
+    d.loadFont(_binary_fonts_font_small_vlw_start);
+    d.setTextColor(COLOR_DIM);
+    d.drawString(dateText, HOME_DATE_X, HOME_DATE_Y);
+    d.unloadFont();
+  }
 }
 
 void drawHomeMetric(int x, int y, const char *label, const char *value) {

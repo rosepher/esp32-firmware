@@ -2,7 +2,7 @@
 
 # esp32-firmware — companion firmware for the M5StickC Plus 2
 
-A full-featured firmware for the M5StickC Plus 2 that turns the stick into a desktop remote and display for a Linux PC. Five screens are available now: **Home** is the default screen with the PC clock, a compact now-playing block, and key PC telemetry; **Media** shows what is playing on the computer with a cover and gradient background, progress, and battery level, while the buttons control playback; **System** has three pages for CPU load, temperature, memory, disk, and uptime plus GPU/network and top processes from the PC; **Settings** adjusts brightness, auto-dim and auto-off delays, the screen background, and the interface language; **Display** sets 0/180° rotation, dim brightness, auto-return, battery indicator visibility, and the disk shown in telemetry. Changes persist across reboots. A short press of the power button opens the screen list.
+A full-featured firmware for the M5StickC Plus 2 that turns the stick into a desktop remote and display for a Linux PC. Five screens are available now: **Home** is the default screen with the PC clock and date, a compact now-playing block, and key PC telemetry; **Media** shows what is playing on the computer with a cover and gradient background, progress, and battery level, while the buttons control playback; **System** has three pages for CPU load, temperature, memory, disk, and uptime plus GPU/network and top processes from the PC; **Settings** adjusts brightness, auto-dim and auto-off delays, the screen background, and the interface language; **Display** sets 0/180° rotation, dim brightness, auto-return, battery indicator visibility, and the disk shown in telemetry. Changes persist across reboots. A short press of the power button opens the screen list.
 
 ![Firmware screens: Home, Media, System pages, Settings, Display, and the screen list](docs/screenshots/en/overview.png)
 
@@ -21,7 +21,7 @@ player (MPRIS) → playerctl → musicd.py ── WebSocket (JSON) ──→ M5S
 
 ## Features
 
-- home screen: PC local clock, compact cover/track/progress block, and key PC telemetry (CPU and temperature, GPU and temperature, RAM, selected disk, network receive/send); buttons mirror Media;
+- home screen: PC local clock and date, compact cover/track/progress block, and key PC telemetry (CPU and temperature, GPU and temperature, RAM, selected disk, network receive/send); buttons mirror Media;
 - current track display: 96×96 rounded cover, title, artist, progress, and time;
 - screen background can be solid `COLOR_BG` or a dithered vertical gradient derived from the cover's dominant color and darkened so the text and cover stay readable;
 - playback controls from the buttons: play/pause, next, and previous track;
@@ -144,7 +144,7 @@ Buttons A and B work on the Home and Media screens when the PC connection is up,
 
 Resolution 240×135, landscape orientation. Separate screens are shown while connecting to Wi-Fi and the PC, when the connection is lost, and when nothing is playing. A short press of the power button opens the screen list overlay on top of the current screen.
 
-The Home screen is the default on boot. It shows the PC local time as `HH:MM` at top left (or `--:--` when the PC clock is unavailable), a 48×48 downscaled cover, title and artist (marquee on overflow), progress bar, and track time. Below is a compact metric grid: CPU load and temperature, GPU load and temperature, RAM used/total, selected disk usage in percent, and network receive/send rates; unavailable sensors show `--`, and CPU/RAM/disk fall back to the legacy `system` object when extended telemetry is absent. The selected background style applies, and battery visibility follows Display.
+The Home screen is the default on boot. It shows the PC local time as `HH:MM` at top left (or `--:--` when the PC clock is unavailable), the local date and weekday next to it (`Tue, 23 Dec`; or `23 дек, вт` in Russian; `--` without a clock), a 48×48 downscaled cover, title and artist (marquee on overflow), progress bar, and track time. Below is a compact metric grid: CPU load and temperature, GPU load and temperature, RAM used/total, selected disk usage in percent, and network receive/send rates; unavailable sensors show `--`, and CPU/RAM/disk fall back to the legacy `system` object when extended telemetry is absent. The selected background style applies, and battery visibility follows Display.
 
 The Media screen shows a 96×96 cover (or a note placeholder if missing or not loaded yet) on the left and, on the right, the title (one or two lines wrapped by words, or a marquee if it does not fit), artist, progress bar, time, and playback icon. The top right corner shows the battery indicator.
 

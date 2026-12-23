@@ -37,6 +37,7 @@ COL_X, COL_W = 114, 118
 TEXTS = {
     "ru": {
         "home_clock": "14:32",
+        "home_date": "23 дек, вт",
         "home_title": "Pulsewidth",
         "home_artist": "Aphex Twin",
         "home_time": "1:19 / 3:48",
@@ -72,6 +73,7 @@ TEXTS = {
     },
     "en": {
         "home_clock": "14:32",
+        "home_date": "Tue, 23 Dec",
         "home_title": "Pulsewidth",
         "home_artist": "Aphex Twin",
         "home_time": "1:19 / 3:48",
@@ -453,6 +455,7 @@ def render_home(fonts: dict[str, VFont], cover: Image.Image, bg: Image.Image,
     body = fonts["body"]
     small = fonts["small"]
     title_font.draw(canvas, 8, 0, texts["home_clock"], rgb(COLOR_TEXT))
+    small.draw(canvas, 72, 4, texts["home_date"], rgb(COLOR_DIM))
     body.draw(canvas, 64, 21, texts["home_title"], rgb(COLOR_TEXT))
     small.draw(canvas, 64, 37, texts["home_artist"], rgb(COLOR_DIM))
 

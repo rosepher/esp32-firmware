@@ -142,6 +142,36 @@ uint32_t clock_local_seconds(int64_t epoch, int32_t offset, uint32_t elapsed_ms)
   return static_cast<uint32_t>(day);
 }
 
+CivilDate clock_local_date(int64_t epoch, int32_t offset, uint32_t elapsed_ms) {
+  const int64_t total = epoch + static_cast<int64_t>(offset) +
+                        static_cast<int64_t>(elapsed_ms / 1000u);
+  int64_t days = total / 86400;
+  if (total % 86400 < 0) days--;  // floor division for pre-1970 timestamps
+
+  CivilDate out;
+  int64_t weekday = (days + 3) % 7;  // 1970-01-01 was Thursday (3 with Monday=0)
+  if (weekday < 0) weekday += 7;
+  out.weekday = static_cast<uint8_t>(weekday);
+
+  // Howard Hinnant's civil_from_days, valid across the full int64 day range.
+  const int64_t z = days + 719468;
+  const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+  const uint64_t doe = static_cast<uint64_t>(z - era * 146097);
+  const uint64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  int64_t year = static_cast<int64_t>(yoe) + era * 400;
+  const uint64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const uint64_t mp = (5 * doy + 2) / 153;
+  const uint64_t day = doy - (153 * mp + 2) / 5 + 1;
+  const uint64_t month = mp + (mp < 10 ? 3 : -9);
+  year += (month <= 2);
+  if (year > 2147483647LL) year = 2147483647LL;
+  if (year < -2147483648LL) year = -2147483648LL;
+  out.year = static_cast<int32_t>(year);
+  out.month = static_cast<uint8_t>(month);
+  out.day = static_cast<uint8_t>(day);
+  return out;
+}
+
 void format_clock(char *out, size_t cap, bool available, uint32_t second_of_day) {
   if (!out || cap == 0) return;
   if (!available || second_of_day >= 86400u) {
@@ -640,6 +670,31 @@ const char *home_text(HomeTextKey key, Language language) {
   const size_t index = static_cast<size_t>(key);
   if (index >= static_cast<size_t>(HomeTextKey::Count)) return "";
   return (language == Language::English ? HOME_TEXT_EN : HOME_TEXT_RU)[index];
+}
+
+void format_date(char *out, size_t cap, bool available, const CivilDate &date,
+                 Language language) {
+  if (!out || cap == 0) return;
+  if (!available || date.month < 1 || date.month > 12 || date.day < 1 || date.day > 31 ||
+      date.weekday > 6) {
+    snprintf(out, cap, "--");
+    return;
+  }
+  static const char *const MONTHS_RU[] = {"янв", "фев", "мар", "апр", "мая", "июн",
+                                          "июл", "авг", "сен", "окт", "ноя", "дек"};
+  static const char *const MONTHS_EN[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  static const char *const WEEKDAYS_RU[] = {"пн", "вт", "ср", "чт", "пт", "сб", "вс"};
+  static const char *const WEEKDAYS_EN[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+  const size_t month = static_cast<size_t>(date.month - 1);
+  const size_t weekday = static_cast<size_t>(date.weekday);
+  if (language == Language::English) {
+    snprintf(out, cap, "%s, %u %s", WEEKDAYS_EN[weekday], static_cast<unsigned>(date.day),
+             MONTHS_EN[month]);
+  } else {
+    snprintf(out, cap, "%u %s, %s", static_cast<unsigned>(date.day), MONTHS_RU[month],
+             WEEKDAYS_RU[weekday]);
+  }
 }
 
 bool validBrightness(int brightness) {

@@ -24,6 +24,15 @@ int progress_width(float pos, float duration, int width);
 // Local PC clock synced from telemetry: epoch is UTC seconds at sync, offset is
 // the PC's local UTC offset in seconds, elapsed_ms comes from millis().
 uint32_t clock_local_seconds(int64_t epoch, int32_t offset, uint32_t elapsed_ms);
+// Civil date in the PC's local timezone. weekday uses ISO numbering: 0 = Monday
+// ... 6 = Sunday. Dates before 1970 and across midnight/timezones are handled.
+struct CivilDate {
+  int32_t year = 1970;
+  uint8_t month = 1;
+  uint8_t day = 1;
+  uint8_t weekday = 3;  // 1970-01-01 was a Thursday
+};
+CivilDate clock_local_date(int64_t epoch, int32_t offset, uint32_t elapsed_ms);
 // Formats local time as "HH:MM" (24-hour), or "--:--" when unavailable.
 void format_clock(char *out, size_t cap, bool available, uint32_t second_of_day);
 
@@ -131,6 +140,11 @@ const char *extra_text(ExtraTextKey key, Language language);
 enum class HomeTextKey : uint8_t { Title, Ram, NetDown, NetUp, Count };
 
 const char *home_text(HomeTextKey key, Language language);
+
+// Formats the Home screen date: "23 дек, вт" (RU) / "Tue, 23 Dec" (EN), or
+// "--" when unavailable.
+void format_date(char *out, size_t cap, bool available, const CivilDate &date,
+                 Language language = Language::Russian);
 
 // PC telemetry values from musicd's optional "system" object. Unavailable
 // sensors are passed as available=false and render as "--".
