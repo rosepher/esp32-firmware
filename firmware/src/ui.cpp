@@ -54,6 +54,24 @@ constexpr uint32_t BOTTOM_TICK_MS = 200;
 constexpr uint32_t BATTERY_POLL_MS = 5000;
 constexpr uint32_t COLOR_WARN = 0xF87171;
 
+constexpr int HOME_ART_X = 8;
+constexpr int HOME_ART_Y = 23;
+constexpr int HOME_ART_SIZE = 48;
+constexpr int HOME_COL_X = 64;
+constexpr int HOME_COL_W = 168;
+constexpr int HOME_TITLE_Y = 21;
+constexpr int HOME_TITLE_H = 15;
+constexpr int HOME_ARTIST_Y = 37;
+constexpr int HOME_LINE_H = 15;
+constexpr int HOME_PROG_Y = 54;
+constexpr int HOME_TIME_Y = 60;
+constexpr int HOME_GRID_TOP = 76;
+constexpr int HOME_ROW_Y = 80;
+constexpr int HOME_ROW_H = 17;
+constexpr int HOME_COL2_X = 124;
+constexpr int HOME_CLOCK_X = 8;
+constexpr int HOME_CLOCK_W = 64;
+
 music_core::ScreenLevel screenLevel = music_core::ScreenLevel::Awake;
 int baseBrightness = 200;
 int dimBrightness = music_core::DISPLAY_DIM_DEFAULT;
@@ -72,6 +90,9 @@ void applyBrightness() {
 LGFX_Sprite titleSpr(&M5.Display);
 LGFX_Sprite artistSpr(&M5.Display);
 LGFX_Sprite footerSpr(&M5.Display);
+LGFX_Sprite homeTitleSpr(&M5.Display);
+LGFX_Sprite homeArtistSpr(&M5.Display);
+LGFX_Sprite homeFooterSpr(&M5.Display);
 
 char titleRaw[192] = "";
 char titleLine1[192] = "";
@@ -92,6 +113,21 @@ bool lastPlaying = false;
 char lastTimeLine[40] = "";
 int lastBatteryPercent = -2;
 uint32_t lastBatteryMs = 0;
+
+char homeTitleRaw[192] = "";
+char homeArtistRaw[128] = "";
+int homeTitleW = 0;
+int homeArtistW = 0;
+bool homeTitleScroll = false;
+bool homeArtistScroll = false;
+music_core::Marquee homeTitleSc;
+music_core::Marquee homeArtistSc;
+uint32_t lastHomeAnimMs = 0;
+uint32_t lastHomeBottomMs = 0;
+int lastHomeFillW = -1;
+char homeTimeLine[40] = "";
+char homeClockText[8] = "";
+uint16_t homeRowBuf[HOME_ART_SIZE];
 
 uint32_t bgTop = COLOR_BG;
 uint32_t bgBottom = COLOR_BG;
@@ -326,6 +362,225 @@ void drawCover(const uint8_t *rgb565) {
   d.setSwapBytes(prevSwap);
 }
 
+void drawHomeArtPlaceholder() {
+  auto &d = M5.Display;
+  d.fillRoundRect(HOME_ART_X, HOME_ART_Y, HOME_ART_SIZE, HOME_ART_SIZE, 6, COLOR_SURFACE);
+  const int cx = HOME_ART_X + HOME_ART_SIZE / 2;
+  const int cy = HOME_ART_Y + HOME_ART_SIZE / 2;
+  d.fillCircle(cx - 5, cy + 8, 4, COLOR_FAINT);
+  d.fillRect(cx - 2, cy - 13, 2, 21, COLOR_FAINT);
+  d.fillTriangle(cx, cy - 13, cx + 9, cy - 8, cx, cy - 4, COLOR_FAINT);
+}
+
+// Downsamples the 96x96 RGB565 cover to 48x48 by averaging each 2x2 block.
+void drawHomeCover(const uint8_t *rgb565) {
+  if (rgb565 == nullptr) {
+    drawHomeArtPlaceholder();
+    return;
+  }
+  auto &d = M5.Display;
+  const bool prevSwap = d.getSwapBytes();
+  d.setSwapBytes(true);
+  d.startWrite();
+  for (int y = 0; y < HOME_ART_SIZE; y++) {
+    for (int x = 0; x < HOME_ART_SIZE; x++) {
+      uint32_t r = 0, g = 0, b = 0;
+      for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+          const int sx = x * 2 + dx;
+          const int sy = y * 2 + dy;
+          const size_t off = (static_cast<size_t>(sy) * ART_W + sx) * 2;
+          const uint16_t p =
+              static_cast<uint16_t>(rgb565[off] | (rgb565[off + 1] << 8));
+          r += (p >> 11) & 0x1F;
+          g += (p >> 5) & 0x3F;
+          b += p & 0x1F;
+        }
+      }
+      homeRowBuf[x] = static_cast<uint16_t>((((r + 2) / 4) << 11) |
+                                            (((g + 2) / 4) << 5) | ((b + 2) / 4));
+    }
+    d.pushImage(HOME_ART_X, HOME_ART_Y + y, HOME_ART_SIZE, 1, homeRowBuf);
+  }
+  d.endWrite();
+  d.setSwapBytes(prevSwap);
+}
+
+void drawHomeClock(const ui::ScreenContext &ctx, bool force) {
+  const ClockState &clock = ctx.state->telemetry.clock;
+  char text[8];
+  const bool valid = clock.valid;
+  uint32_t second = 0;
+  if (valid) {
+    second = music_core::clock_local_seconds(clock.epoch, clock.offset,
+                                             millis() - clock.syncedMs);
+  }
+  music_core::format_clock(text, sizeof(text), valid, second);
+  if (!force && strcmp(text, homeClockText) == 0) return;
+  music_core::copy_str(homeClockText, sizeof(homeClockText), text);
+  fillBackgroundRect(HOME_CLOCK_X, 0, HOME_CLOCK_W, 20);
+  auto &d = M5.Display;
+  d.setTextWrap(false);
+  d.loadFont(_binary_fonts_font_title_vlw_start);
+  d.setTextColor(COLOR_TEXT);
+  d.drawString(text, HOME_CLOCK_X, 0);
+  d.unloadFont();
+}
+
+void drawHomeMetric(int x, int y, const char *label, const char *value) {
+  auto &d = M5.Display;
+  d.setTextColor(COLOR_DIM);
+  d.drawString(label, x, y);
+  d.setTextColor(COLOR_TEXT);
+  d.drawString(value, x + d.textWidth(label) + 5, y);
+}
+
+void drawHomeGrid(const ui::ScreenContext &ctx) {
+  const auto language = ctx.settings->language;
+  const SystemState &sys = ctx.state->system;
+  const TelemetryState &tel = ctx.state->telemetry;
+
+  fillBackgroundRect(0, HOME_GRID_TOP, SCREEN_W, SCREEN_H - HOME_GRID_TOP);
+  auto &d = M5.Display;
+  d.setTextWrap(false);
+  d.fillRect(8, HOME_GRID_TOP, SCREEN_W - 16, 1, COLOR_TRACK);
+
+  char cpu[16], temp[16], cpuValue[40];
+  music_core::format_percent(cpu, sizeof(cpu), sys.hasCpu, sys.cpu);
+  music_core::format_temp(temp, sizeof(temp), sys.hasTemp, sys.temp);
+  snprintf(cpuValue, sizeof(cpuValue), "%s · %s", cpu, temp);
+
+  const GpuState &gpu = tel.gpu;
+  const bool gpuOk = tel.valid && gpu.valid;
+  char gpuLoad[16], gpuTemp[16], gpuValue[40];
+  music_core::format_percent(gpuLoad, sizeof(gpuLoad), gpuOk && gpu.hasLoad, gpu.load);
+  music_core::format_temp(gpuTemp, sizeof(gpuTemp), gpuOk && gpu.hasTemp, gpu.temp);
+  snprintf(gpuValue, sizeof(gpuValue), "%s · %s", gpuLoad, gpuTemp);
+
+  char ram[32];
+  music_core::format_storage(ram, sizeof(ram), sys.hasRam, sys.ramUsedMiB, sys.ramTotalMiB,
+                             language);
+
+  bool hasDisk = sys.hasDisk;
+  uint32_t diskUsed = sys.diskUsedMiB;
+  uint32_t diskTotal = sys.diskTotalMiB;
+  if (tel.valid && ctx.display->diskIndex < tel.diskCount) {
+    const DiskState &disk = tel.disks[ctx.display->diskIndex];
+    if (disk.path[0] && disk.totalMiB > 0) {
+      hasDisk = true;
+      diskUsed = disk.usedMiB;
+      diskTotal = disk.totalMiB;
+    }
+  }
+  const bool diskOk = hasDisk && diskTotal > 0;
+  const float diskPercent =
+      diskOk ? static_cast<float>(static_cast<double>(diskUsed) * 100.0 /
+                                  static_cast<double>(diskTotal))
+             : 0.0f;
+  char diskValue[16];
+  music_core::format_percent(diskValue, sizeof(diskValue), diskOk, diskPercent);
+
+  const NetworkState &net = tel.network;
+  const bool netOk = tel.valid && net.valid;
+  char down[24], up[24];
+  music_core::format_rate(down, sizeof(down), netOk && net.hasRx, net.rxBps, language);
+  music_core::format_rate(up, sizeof(up), netOk && net.hasTx, net.txBps, language);
+
+  using music_core::HomeTextKey;
+  d.loadFont(_binary_fonts_font_small_vlw_start);
+  drawHomeMetric(10, HOME_ROW_Y, music_core::text(music_core::TextKey::SystemCpu, language),
+                 cpuValue);
+  drawHomeMetric(HOME_COL2_X, HOME_ROW_Y,
+                 music_core::extra_text(music_core::ExtraTextKey::SystemGpu, language),
+                 gpuValue);
+  drawHomeMetric(10, HOME_ROW_Y + HOME_ROW_H,
+                 music_core::home_text(HomeTextKey::Ram, language), ram);
+  drawHomeMetric(HOME_COL2_X, HOME_ROW_Y + HOME_ROW_H,
+                 music_core::text(music_core::TextKey::SystemDisk, language), diskValue);
+  drawHomeMetric(10, HOME_ROW_Y + 2 * HOME_ROW_H,
+                 music_core::home_text(HomeTextKey::NetDown, language), down);
+  drawHomeMetric(HOME_COL2_X, HOME_ROW_Y + 2 * HOME_ROW_H,
+                 music_core::home_text(HomeTextKey::NetUp, language), up);
+  d.unloadFont();
+}
+
+void redrawHomeTitle() {
+  fillSpriteBackground(homeTitleSpr, HOME_COL_X, HOME_TITLE_Y);
+  homeTitleSpr.setTextColor(COLOR_TEXT);
+  const int x = homeTitleScroll ? -static_cast<int>(homeTitleSc.offset + 0.5f) : 0;
+  homeTitleSpr.drawString(homeTitleRaw, x, 0);
+  homeTitleSpr.pushSprite(HOME_COL_X, HOME_TITLE_Y);
+}
+
+void redrawHomeArtist() {
+  fillSpriteBackground(homeArtistSpr, HOME_COL_X, HOME_ARTIST_Y);
+  if (homeArtistRaw[0]) {
+    homeArtistSpr.setTextColor(COLOR_DIM);
+    const int x = homeArtistScroll ? -static_cast<int>(homeArtistSc.offset + 0.5f) : 0;
+    homeArtistSpr.drawString(homeArtistRaw, x, 0);
+  }
+  homeArtistSpr.pushSprite(HOME_COL_X, HOME_ARTIST_Y);
+}
+
+void animateHomeMarquees(uint32_t now) {
+  if (!homeTitleScroll && !homeArtistScroll) return;
+  if (now - lastHomeAnimMs < ANIM_FRAME_MS) return;
+  uint32_t dt = now - lastHomeAnimMs;
+  if (dt > 120) dt = ANIM_FRAME_MS;
+  lastHomeAnimMs = now;
+  if (homeTitleScroll &&
+      music_core::step_marquee(homeTitleSc, homeTitleW, HOME_COL_W, dt, TITLE_SPEED,
+                               MARQUEE_PAUSE_MS)) {
+    redrawHomeTitle();
+  }
+  if (homeArtistScroll &&
+      music_core::step_marquee(homeArtistSc, homeArtistW, HOME_COL_W, dt, ARTIST_SPEED,
+                               MARQUEE_PAUSE_MS)) {
+    redrawHomeArtist();
+  }
+}
+
+void redrawHomeProgress(int fillW) {
+  auto &d = M5.Display;
+  d.fillRoundRect(HOME_COL_X, HOME_PROG_Y, HOME_COL_W, PROG_H, 2, COLOR_TRACK);
+  if (fillW > 0) {
+    d.fillRoundRect(HOME_COL_X, HOME_PROG_Y, fillW, PROG_H, 2, COLOR_ACCENT);
+  }
+}
+
+void redrawHomeTime(const char *line) {
+  fillSpriteBackground(homeFooterSpr, HOME_COL_X, HOME_TIME_Y);
+  homeFooterSpr.setTextColor(COLOR_DIM);
+  homeFooterSpr.drawString(line, 0, 0);
+  homeFooterSpr.pushSprite(HOME_COL_X, HOME_TIME_Y);
+}
+
+void updateHomeBottom(const PlayerState &s, uint32_t now, bool force) {
+  const float pos =
+      music_core::current_position(s.posBase, s.playing, s.posBaseMs, now, s.duration);
+  const int fillW = music_core::progress_width(pos, s.duration, HOME_COL_W);
+  if (force || fillW != lastHomeFillW) {
+    redrawHomeProgress(fillW);
+    lastHomeFillW = fillW;
+  }
+
+  char elapsed[16];
+  char total[16];
+  char line[40];
+  music_core::format_time(elapsed, sizeof(elapsed), static_cast<int>(pos));
+  if (s.duration > 0.5f) {
+    music_core::format_time(total, sizeof(total), static_cast<int>(s.duration + 0.5f));
+    snprintf(line, sizeof(line), "%s / %s", elapsed, total);
+  } else {
+    snprintf(line, sizeof(line), "%s", elapsed);
+  }
+  if (force || strcmp(line, homeTimeLine) != 0) {
+    redrawHomeTime(line);
+    music_core::copy_str(homeTimeLine, sizeof(homeTimeLine), line);
+  }
+  lastHomeBottomMs = now;
+}
+
 }  // namespace
 
 namespace ui {
@@ -343,9 +598,22 @@ void begin() {
   artistSpr.createSprite(COL_W, ARTIST_H);
   footerSpr.createSprite(COL_W, FOOTER_H);
 
+  homeTitleSpr.setColorDepth(16);
+  homeArtistSpr.setColorDepth(16);
+  homeFooterSpr.setColorDepth(16);
+  homeTitleSpr.setPsram(false);
+  homeArtistSpr.setPsram(false);
+  homeFooterSpr.setPsram(false);
+  homeTitleSpr.createSprite(HOME_COL_W, HOME_TITLE_H);
+  homeArtistSpr.createSprite(HOME_COL_W, HOME_LINE_H);
+  homeFooterSpr.createSprite(HOME_COL_W, HOME_LINE_H);
+
   titleSpr.setTextWrap(false);
   artistSpr.setTextWrap(false);
   footerSpr.setTextWrap(false);
+  homeTitleSpr.setTextWrap(false);
+  homeArtistSpr.setTextWrap(false);
+  homeFooterSpr.setTextWrap(false);
 
   if (!titleSpr.loadFont(_binary_fonts_font_title_vlw_start)) {
     Serial.println("ui: title font failed to load");
@@ -355,6 +623,15 @@ void begin() {
   }
   if (!footerSpr.loadFont(_binary_fonts_font_small_vlw_start)) {
     Serial.println("ui: small font failed to load");
+  }
+  if (!homeTitleSpr.loadFont(_binary_fonts_font_body_vlw_start)) {
+    Serial.println("ui: home title font failed to load");
+  }
+  if (!homeArtistSpr.loadFont(_binary_fonts_font_small_vlw_start)) {
+    Serial.println("ui: home artist font failed to load");
+  }
+  if (!homeFooterSpr.loadFont(_binary_fonts_font_small_vlw_start)) {
+    Serial.println("ui: home footer font failed to load");
   }
 }
 
@@ -424,6 +701,78 @@ void renderTrack(const PlayerState &s, const uint8_t *rgb565,
   lastFillW = -1;
   lastTimeLine[0] = '\0';
   updateBottom(s, millis(), true);
+}
+
+void renderHome(const ScreenContext &ctx) {
+  const PlayerState &s = *ctx.state;
+  const auto language = ctx.settings->language;
+  const uint32_t now = millis();
+  const uint8_t *cover = s.hasTrack ? ctx.art : nullptr;
+  setBackground(cover, ctx.settings->background);
+  fillBackgroundRect(0, 0, SCREEN_W, SCREEN_H);
+  updateBattery(now, true);
+  drawHomeClock(ctx, true);
+  drawHomeGrid(ctx);
+  drawHomeCover(cover);
+
+  if (!s.hasTrack) {
+    homeTitleRaw[0] = '\0';
+    homeArtistRaw[0] = '\0';
+    homeTitleScroll = false;
+    homeArtistScroll = false;
+    lastHomeFillW = -1;
+    homeTimeLine[0] = '\0';
+    auto &d = M5.Display;
+    d.setTextWrap(false);
+    d.loadFont(_binary_fonts_font_body_vlw_start);
+    d.setTextColor(COLOR_DIM);
+    const char *message = music_core::text(music_core::TextKey::NothingPlaying, language);
+    d.drawString(message, HOME_COL_X, 38);
+    d.unloadFont();
+    return;
+  }
+
+  const char *displayTitle =
+      s.title[0] ? s.title : music_core::text(music_core::TextKey::Untitled, language);
+  if (strcmp(homeTitleRaw, displayTitle) != 0) {
+    music_core::copy_utf8(homeTitleRaw, sizeof(homeTitleRaw), displayTitle);
+    homeTitleW = homeTitleSpr.textWidth(homeTitleRaw);
+    homeTitleScroll = homeTitleW > HOME_COL_W;
+    homeTitleSc = music_core::Marquee();
+  }
+  if (strcmp(homeArtistRaw, s.artist) != 0) {
+    music_core::copy_utf8(homeArtistRaw, sizeof(homeArtistRaw), s.artist);
+    homeArtistW = homeArtistSpr.textWidth(homeArtistRaw);
+    homeArtistScroll = homeArtistW > HOME_COL_W;
+    homeArtistSc = music_core::Marquee();
+  }
+  redrawHomeTitle();
+  redrawHomeArtist();
+  lastHomeAnimMs = now;
+  lastHomeFillW = -1;
+  homeTimeLine[0] = '\0';
+  updateHomeBottom(s, now, true);
+}
+
+void refreshHome(const ScreenContext &ctx) {
+  const uint32_t now = millis();
+  drawHomeClock(ctx, false);
+  drawHomeGrid(ctx);
+  if (ctx.state->hasTrack) {
+    updateHomeBottom(*ctx.state, now, true);
+  }
+}
+
+void tickHome(const ScreenContext &ctx) {
+  const PlayerState &s = *ctx.state;
+  const uint32_t now = millis();
+  updateBattery(now, false);
+  drawHomeClock(ctx, false);
+  if (!s.hasTrack) return;
+  animateHomeMarquees(now);
+  if (now - lastHomeBottomMs >= BOTTOM_TICK_MS) {
+    updateHomeBottom(s, now, false);
+  }
 }
 
 void setBaseBrightness(int brightness) {
@@ -823,6 +1172,9 @@ void refreshDisplay(const ScreenContext &ctx) {
   drawDisplayContent(ctx);
 }
 
+const char *titleHome(music_core::Language language) {
+  return music_core::home_text(music_core::HomeTextKey::Title, language);
+}
 const char *titleMultimedia(music_core::Language language) {
   return music_core::text(music_core::TextKey::ScreenMultimedia, language);
 }
@@ -837,6 +1189,7 @@ const char *titleDisplay(music_core::Language language) {
 }
 
 const Screen SCREENS[] = {
+    {ScreenId::Home, titleHome, renderHome, refreshHome, tickHome},
     {ScreenId::Multimedia, titleMultimedia, renderMultimedia, refreshMultimedia,
      tickMultimedia},
     {ScreenId::System, titleSystem, renderSystem, refreshSystem, tickChrome},

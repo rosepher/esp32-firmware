@@ -3,11 +3,11 @@
 
 Usage: python3 tools/render_screens.py [--out docs/screenshots]
 
-Writes separate "ru" and "en" sets (overview + media, system pages, settings,
-display, and menu) under the output directory. The images mirror the 240x135
-coordinates, colors, RGB565 panel quantization, and Bayer-dithered cover
-gradient used by firmware/src/ui.cpp and music_core::gradient_pixel(). They
-are rendered previews, not captures from a physical board.
+Writes separate "ru" and "en" sets (home, overview + media, system pages,
+settings, display, and menu) under the output directory. The images mirror the
+240x135 coordinates, colors, RGB565 panel quantization, and Bayer-dithered cover
+gradient used by firmware/src/ui.cpp and music_core::gradient_pixel(). They are
+rendered previews, not captures from a physical board.
 """
 
 from __future__ import annotations
@@ -36,6 +36,15 @@ COL_X, COL_W = 114, 118
 
 TEXTS = {
     "ru": {
+        "home_clock": "14:32",
+        "home_title": "Pulsewidth",
+        "home_artist": "Aphex Twin",
+        "home_time": "1:19 / 3:48",
+        "home_metrics": [
+            ("CPU", "23% · 48.5 °C", "GPU", "34% · 62.0 °C"),
+            ("ОЗУ", "8.0 / 32.0 ГБ", "Диск", "49%"),
+            ("Приём", "12.5 КБ/с", "Отдача", "2.1 КБ/с"),
+        ],
         "system_title": "Система",
         "system_labels": ["CPU", "Температура", "Память", "Диск", "Аптайм"],
         "system_values": ["12%", "48.5 °C", "8.0 / 32.0 ГБ", "244.1 / 500.0 ГБ",
@@ -59,9 +68,18 @@ TEXTS = {
         "display_labels": ["Поворот", "Яркость затемнения", "Автовозврат", "Батарея",
                            "Диск"],
         "display_values": ["Обычный", "30", "30 с", "Вкл", "/"],
-        "menu_titles": ["Мультимедиа", "Система", "Настройки", "Экран"],
+        "menu_titles": ["Главная", "Мультимедиа", "Система", "Настройки", "Экран"],
     },
     "en": {
+        "home_clock": "14:32",
+        "home_title": "Pulsewidth",
+        "home_artist": "Aphex Twin",
+        "home_time": "1:19 / 3:48",
+        "home_metrics": [
+            ("CPU", "23% · 48.5 °C", "GPU", "34% · 62.0 °C"),
+            ("RAM", "8.0 / 32.0 GB", "Disk", "49%"),
+            ("Down", "12.5 KB/s", "Up", "2.1 KB/s"),
+        ],
         "system_title": "System",
         "system_labels": ["CPU", "Temperature", "Memory", "Disk", "Uptime"],
         "system_values": ["12%", "48.5 °C", "8.0 / 32.0 GB", "244.1 / 500.0 GB",
@@ -83,7 +101,7 @@ TEXTS = {
         "display_title": "Display",
         "display_labels": ["Rotation", "Dim brightness", "Auto-return", "Battery", "Disk"],
         "display_values": ["Normal", "30", "30 s", "On", "/"],
-        "menu_titles": ["Multimedia", "System", "Settings", "Display"],
+        "menu_titles": ["Home", "Multimedia", "System", "Settings", "Display"],
     },
 }
 
@@ -423,6 +441,42 @@ def render_display(fonts: dict[str, VFont], bg: Image.Image, lang: str) -> Image
     return panel565(canvas)
 
 
+def render_home(fonts: dict[str, VFont], cover: Image.Image, bg: Image.Image,
+                lang: str) -> Image.Image:
+    texts = TEXTS[lang]
+    canvas = bg.copy()
+    draw_battery(canvas, fonts, 87)
+    art = cover.resize((48, 48), Image.Resampling.BOX)
+    canvas.paste(art, (8, 23))
+
+    title_font = fonts["title"]
+    body = fonts["body"]
+    small = fonts["small"]
+    title_font.draw(canvas, 8, 0, texts["home_clock"], rgb(COLOR_TEXT))
+    body.draw(canvas, 64, 21, texts["home_title"], rgb(COLOR_TEXT))
+    small.draw(canvas, 64, 37, texts["home_artist"], rgb(COLOR_DIM))
+
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle([64, 54, 64 + 168 - 1, 57], radius=2,
+                           fill=rgb(COLOR_TRACK))
+    pos, duration = 79.23, 228.05
+    fill_w = int(168 * pos / duration + 0.5)
+    draw.rounded_rectangle([64, 54, 64 + fill_w - 1, 57], radius=2,
+                           fill=rgb(COLOR_ACCENT))
+    small.draw(canvas, 64, 60, texts["home_time"], rgb(COLOR_DIM))
+
+    draw.rectangle([8, 76, W - 9, 76], fill=rgb(COLOR_TRACK))
+    for row, metrics in enumerate(texts["home_metrics"]):
+        y = 80 + row * 17
+        for col, (label, value) in enumerate(
+            ((metrics[0], metrics[1]), (metrics[2], metrics[3]))
+        ):
+            x = 10 if col == 0 else 124
+            small.draw(canvas, x, y, label, rgb(COLOR_DIM))
+            small.draw(canvas, x + small.width(label) + 5, y, value, rgb(COLOR_TEXT))
+    return panel565(canvas)
+
+
 def render_menu(fonts: dict[str, VFont], base: Image.Image, lang: str) -> Image.Image:
     canvas = base.copy()
     draw = ImageDraw.Draw(canvas)
@@ -516,6 +570,7 @@ def main() -> None:
         lang_out = out / lang
         lang_out.mkdir(parents=True, exist_ok=True)
         screens = [
+            ("home", render_home(fonts, cover, gradient_bg, lang)),
             ("media", render_media(fonts, cover, gradient_bg)),
             ("system", render_system(fonts, gradient_bg, lang, 0)),
             ("system_gpu", render_system(fonts, gradient_bg, lang, 1)),
@@ -528,7 +583,7 @@ def main() -> None:
             image.resize((W * 3, H * 3), Image.Resampling.NEAREST).save(
                 lang_out / f"{name}.png"
             )
-        render_overview([image for _, image in screens[:6]]).save(lang_out / "overview.png")
+        render_overview([image for _, image in screens]).save(lang_out / "overview.png")
         print(f"wrote {len(screens) + 1} {lang} images to {lang_out}")
 
 

@@ -59,11 +59,13 @@ class MetricsCollector:
         sys_root: str = "/sys",
         disk_path: str = "/",
         clock=time.monotonic,
+        wall_clock=time.time,
     ):
         self.proc_root = Path(proc_root)
         self.sys_root = Path(sys_root)
         self.disk_path = disk_path
         self.clock = clock
+        self.wall_clock = wall_clock
         self._prev_cpu: tuple[int, int] | None = None
         self._prev_net: tuple[str, float, int, int] | None = None
         self._prev_procs: dict[int, int] | None = None
@@ -352,6 +354,15 @@ class MetricsCollector:
                 break
         return disks
 
+    def _clock(self) -> dict:
+        """UTC epoch seconds and the PC's local offset at that instant."""
+        now = int(self.wall_clock())
+        try:
+            offset = int(time.localtime(now).tm_gmtoff)
+        except (AttributeError, OSError, OverflowError, ValueError):
+            offset = -int(time.timezone)
+        return {"epoch": now, "offset": offset}
+
     def collect_extras(self) -> dict:
         """Extended telemetry kept out of the legacy ``system`` object."""
         return {
@@ -360,6 +371,7 @@ class MetricsCollector:
             "processes": self._processes(),
             "disks": self._disks(),
             "disk": self.disk_path,
+            "clock": self._clock(),
         }
 
     def collect(self) -> dict:

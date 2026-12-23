@@ -30,7 +30,7 @@ constexpr uint32_t DIM_AFTER_MS = 30000;
 WebSocketsClient ws;
 WebSocketsClient wsTelemetry;
 PlayerState state;
-uint8_t activeScreen = 0;  // index in ui::screens(), Multimedia on boot
+uint8_t activeScreen = 0;  // index in ui::screens(), Home on boot
 uint8_t systemPage = 0;    // 0 overview, 1 GPU/network, 2 processes
 music_core::Menu screenMenu;
 music_core::Settings settings;
@@ -240,8 +240,13 @@ const ui::Screen &screenAt(uint8_t index) {
   return ui::screens()[index < count ? index : 0];
 }
 
-bool onMultimediaScreen() {
-  return screenAt(activeScreen).id == ui::ScreenId::Multimedia;
+bool onHomeScreen() {
+  return screenAt(activeScreen).id == ui::ScreenId::Home;
+}
+
+bool onPlaybackScreen() {
+  const ui::ScreenId id = screenAt(activeScreen).id;
+  return id == ui::ScreenId::Home || id == ui::ScreenId::Multimedia;
 }
 
 bool onSettingsScreen() {
@@ -379,6 +384,27 @@ bool read_u32(JsonVariantConst value, uint32_t &out) {
     return true;
   }
   return false;
+}
+
+bool read_i64(JsonVariantConst value, int64_t &out) {
+  if (value.is<long long>()) {
+    out = value.as<long long>();
+    return true;
+  }
+  if (value.is<long>()) {
+    out = static_cast<int64_t>(value.as<long>());
+    return true;
+  }
+  return false;
+}
+
+bool read_i32(JsonVariantConst value, int32_t &out) {
+  int64_t n = 0;
+  if (!read_i64(value, n)) return false;
+  if (n < -2147483648LL) n = -2147483648LL;
+  if (n > 2147483647LL) n = 2147483647LL;
+  out = static_cast<int32_t>(n);
+  return true;
 }
 
 bool same_system(const SystemState &a, const SystemState &b) {
@@ -549,14 +575,30 @@ TelemetryState parseTelemetry(const uint8_t *payload, size_t length, bool &ok) {
   if (root["disk"].is<const char *>()) {
     music_core::copy_utf8(next.disk, sizeof(next.disk), root["disk"].as<const char *>());
   }
+
+  JsonObjectConst clock = root["clock"].as<JsonObjectConst>();
+  if (!clock.isNull()) {
+    int64_t epoch = 0;
+    int32_t offset = 0;
+    if (read_i64(clock["epoch"], epoch) && read_i32(clock["offset"], offset)) {
+      next.clock.valid = true;
+      next.clock.epoch = epoch;
+      next.clock.offset = offset;
+      next.clock.syncedMs = millis();
+    }
+  }
   return next;
 }
 
 void parseTelemetryMessage(const uint8_t *payload, size_t length) {
   bool ok = false;
   const TelemetryState next = parseTelemetry(payload, length, ok);
-  if (!ok || same_telemetry(state.telemetry, next)) return;
+  if (!ok) return;
+  const bool changed = !same_telemetry(state.telemetry, next);
+  // Always accept the fresh frame so the clock re-anchors every second, even
+  // when the displayed telemetry values did not change.
   state.telemetry = next;
+  if (!changed) return;
   if (next.valid && next.diskCount > 0 && display.clampDisk(next.diskCount)) {
     saveDisplaySettings();
   }
@@ -782,7 +824,7 @@ void handleButtons(uint32_t now, bool powerClicked) {
     return;
   }
 
-  if (!onMultimediaScreen()) {
+  if (!onPlaybackScreen()) {
     if (M5.BtnA.wasReleased()) wakeIgnoreA = false;
     if (M5.BtnB.wasReleased()) wakeIgnoreB = false;
     aButton.release();
@@ -883,8 +925,9 @@ void loop() {
   if (aPressed || bPressed || powerClicked) autoReturn.activity(now);
   handleButtons(now, powerClicked);
   ui::setScreenLevel(screenTimer.update(now));
-  if (autoReturn.due(now, state.connected && !waitingFresh && !screenMenu.is_open() &&
-                              !onMultimediaScreen())) {
+  if (music_core::auto_return_to_home(
+          autoReturn, now,
+          state.connected && !waitingFresh && !screenMenu.is_open(), onHomeScreen())) {
     activeScreen = 0;
     renderActiveScreen();
   }
@@ -939,8 +982,9 @@ void loop() {
         } else {
           const ui::ScreenId activeId = screenAt(activeScreen).id;
           const bool system_on_screen =
-              systemDirty &&
-              (activeId == ui::ScreenId::System || activeId == ui::ScreenId::Display);
+              systemDirty && (activeId == ui::ScreenId::Home ||
+                              activeId == ui::ScreenId::System ||
+                              activeId == ui::ScreenId::Display);
           if (transportDirty || system_on_screen) {
             transportDirty = false;
             systemDirty = false;

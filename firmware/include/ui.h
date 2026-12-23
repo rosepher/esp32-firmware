@@ -7,7 +7,13 @@
 
 namespace ui {
 
-enum class ScreenId : uint8_t { Multimedia = 0, System = 1, Settings = 2, Display = 3 };
+enum class ScreenId : uint8_t {
+  Home = 0,
+  Multimedia = 1,
+  System = 2,
+  Settings = 3,
+  Display = 4
+};
 
 constexpr uint8_t SYSTEM_PAGE_COUNT = 3;
 

@@ -134,6 +134,24 @@ int progress_width(float pos, float duration, int width) {
   return fill;
 }
 
+uint32_t clock_local_seconds(int64_t epoch, int32_t offset, uint32_t elapsed_ms) {
+  int64_t total = epoch + static_cast<int64_t>(offset) +
+                  static_cast<int64_t>(elapsed_ms / 1000u);
+  int64_t day = total % 86400;
+  if (day < 0) day += 86400;
+  return static_cast<uint32_t>(day);
+}
+
+void format_clock(char *out, size_t cap, bool available, uint32_t second_of_day) {
+  if (!out || cap == 0) return;
+  if (!available || second_of_day >= 86400u) {
+    snprintf(out, cap, "--:--");
+    return;
+  }
+  snprintf(out, cap, "%02u:%02u", static_cast<unsigned>(second_of_day / 3600u),
+           static_cast<unsigned>((second_of_day % 3600u) / 60u));
+}
+
 bool build_url_path(char *out, size_t cap, const char *path, const char *token) {
   if (!out || cap == 0) return false;
   out[0] = '\0';
@@ -567,6 +585,27 @@ static_assert(sizeof(EXTRA_TEXT_EN) / sizeof(EXTRA_TEXT_EN[0]) ==
                   static_cast<size_t>(ExtraTextKey::Count),
               "EXTRA_TEXT_EN must match ExtraTextKey");
 
+const char *const HOME_TEXT_RU[] = {
+    "Главная",
+    "ОЗУ",
+    "Приём",
+    "Отдача",
+};
+
+const char *const HOME_TEXT_EN[] = {
+    "Home",
+    "RAM",
+    "Down",
+    "Up",
+};
+
+static_assert(sizeof(HOME_TEXT_RU) / sizeof(HOME_TEXT_RU[0]) ==
+                  static_cast<size_t>(HomeTextKey::Count),
+              "HOME_TEXT_RU must match HomeTextKey");
+static_assert(sizeof(HOME_TEXT_EN) / sizeof(HOME_TEXT_EN[0]) ==
+                  static_cast<size_t>(HomeTextKey::Count),
+              "HOME_TEXT_EN must match HomeTextKey");
+
 uint32_t next_option(const uint32_t *options, size_t count, uint32_t current) {
   for (size_t i = 0; i < count; i++) {
     if (options[i] == current) return options[(i + 1) % count];
@@ -595,6 +634,12 @@ const char *extra_text(ExtraTextKey key, Language language) {
   const size_t index = static_cast<size_t>(key);
   if (index >= static_cast<size_t>(ExtraTextKey::Count)) return "";
   return (language == Language::English ? EXTRA_TEXT_EN : EXTRA_TEXT_RU)[index];
+}
+
+const char *home_text(HomeTextKey key, Language language) {
+  const size_t index = static_cast<size_t>(key);
+  if (index >= static_cast<size_t>(HomeTextKey::Count)) return "";
+  return (language == Language::English ? HOME_TEXT_EN : HOME_TEXT_RU)[index];
 }
 
 bool validBrightness(int brightness) {
@@ -817,6 +862,11 @@ bool AutoReturn::due(uint32_t now, bool eligible) {
   if (now - last_activity_ms_ < timeout_ms_) return false;
   fired_ = true;
   return true;
+}
+
+bool auto_return_to_home(AutoReturn &ar, uint32_t now, bool eligible, bool on_home) {
+  if (on_home) return false;
+  return ar.due(now, eligible);
 }
 
 ScreenTimer::ScreenTimer(uint32_t dim_ms, uint32_t off_ms)

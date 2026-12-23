@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -171,6 +172,19 @@ class ExtendedMetricsUnitTest(unittest.TestCase):
         self.assertEqual(root["used_mib"], 500)
         self.assertEqual(root["total_mib"], 1000)
 
+    def test_clock_reports_epoch_and_local_offset(self):
+        fixed = 1767225570
+        collector = metrics.MetricsCollector(
+            proc_root=str(self.proc),
+            sys_root=str(self.sys),
+            clock=self.clock,
+            wall_clock=lambda: float(fixed),
+        )
+        clock = collector.collect_extras()["clock"]
+        self.assertEqual(set(clock), {"epoch", "offset"})
+        self.assertEqual(clock["epoch"], fixed)
+        self.assertEqual(clock["offset"], time.localtime(fixed).tm_gmtoff)
+
     def test_cli_disk_option_and_bridge_payload(self):
         args = musicd.parse_args(["--disk", "/home"])
         self.assertEqual(args.disk, "/home")
@@ -214,8 +228,11 @@ class ExtendedTelemetryIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.status, 200)
                 telemetry = await resp.json()
             self.assertEqual(
-                set(telemetry), {"gpu", "network", "processes", "disks", "disk"}
+                set(telemetry), {"gpu", "network", "processes", "disks", "disk", "clock"}
             )
+            self.assertEqual(set(telemetry["clock"]), {"epoch", "offset"})
+            self.assertIsInstance(telemetry["clock"]["epoch"], int)
+            self.assertIsInstance(telemetry["clock"]["offset"], int)
             self.assertIsInstance(telemetry["network"], dict)
             self.assertIsInstance(telemetry["processes"], list)
             self.assertIsInstance(telemetry["disks"], list)
@@ -241,7 +258,7 @@ class ExtendedTelemetryIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.status, 200)
                 self.assertEqual(
                     set(await resp.json()),
-                    {"gpu", "network", "processes", "disks", "disk"},
+                    {"gpu", "network", "processes", "disks", "disk", "clock"},
                 )
             with self.assertRaises(aiohttp.WSServerHandshakeError) as ctx:
                 await session.ws_connect(f"{inst.url}/telemetry/ws")
@@ -253,7 +270,7 @@ class ExtendedTelemetryIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 initial = await ws.receive_json(timeout=2)
                 self.assertEqual(
                     set(initial),
-                    {"gpu", "network", "processes", "disks", "disk"},
+                    {"gpu", "network", "processes", "disks", "disk", "clock"},
                 )
 
 

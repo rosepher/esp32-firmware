@@ -2,9 +2,9 @@
 
 # esp32-firmware — companion firmware for the M5StickC Plus 2
 
-A full-featured firmware for the M5StickC Plus 2 that turns the stick into a desktop remote and display for a Linux PC. Four screens are available now: **Media** shows what is playing on the computer with a cover and gradient background, progress, and battery level, while the buttons control playback; **System** has three pages for CPU load, temperature, memory, disk, and uptime plus GPU/network and top processes from the PC; **Settings** adjusts brightness, auto-dim and auto-off delays, the screen background, and the interface language; **Display** sets 0/180° rotation, dim brightness, auto-return, battery indicator visibility, and the disk shown in telemetry. Changes persist across reboots. A short press of the power button opens the screen list.
+A full-featured firmware for the M5StickC Plus 2 that turns the stick into a desktop remote and display for a Linux PC. Five screens are available now: **Home** is the default screen with the PC clock, a compact now-playing block, and key PC telemetry; **Media** shows what is playing on the computer with a cover and gradient background, progress, and battery level, while the buttons control playback; **System** has three pages for CPU load, temperature, memory, disk, and uptime plus GPU/network and top processes from the PC; **Settings** adjusts brightness, auto-dim and auto-off delays, the screen background, and the interface language; **Display** sets 0/180° rotation, dim brightness, auto-return, battery indicator visibility, and the disk shown in telemetry. Changes persist across reboots. A short press of the power button opens the screen list.
 
-![Firmware screens: Media, System pages, Settings, Display, and the screen list](docs/screenshots/en/overview.png)
+![Firmware screens: Home, Media, System pages, Settings, Display, and the screen list](docs/screenshots/en/overview.png)
 
 <sub>Interface preview rendered from the firmware layout and fonts (English UI).</sub>
 
@@ -21,6 +21,7 @@ player (MPRIS) → playerctl → musicd.py ── WebSocket (JSON) ──→ M5S
 
 ## Features
 
+- home screen: PC local clock, compact cover/track/progress block, and key PC telemetry (CPU and temperature, GPU and temperature, RAM, selected disk, network receive/send); buttons mirror Media;
 - current track display: 96×96 rounded cover, title, artist, progress, and time;
 - screen background can be solid `COLOR_BG` or a dithered vertical gradient derived from the cover's dominant color and darkened so the text and cover stay readable;
 - playback controls from the buttons: play/pause, next, and previous track;
@@ -31,7 +32,7 @@ player (MPRIS) → playerctl → musicd.py ── WebSocket (JSON) ──→ M5S
 - battery indicator, auto-dim after 30 seconds of inactivity, and optional auto-off of the display;
 - Wi-Fi modem sleep and automatic reconnect to the PC when the connection drops;
 - status screens: connecting to Wi-Fi, connecting to the PC, no connection to the PC, nothing playing;
-- screen list opened by a short press of the power button: Media, System, Settings, and Display;
+- screen list opened by a short press of the power button: Home, Media, System, Settings, and Display;
 - PC telemetry without third-party libraries: CPU load, temperature, memory, disk, uptime, GPU, network rates, top processes, and selectable disks; unavailable sensors are shown as `--`;
 - interface language: Russian and English (Russian by default), switchable in Settings and saved to NVS;
 - brightness, auto-dim, auto-off, background, language, rotation, dim brightness, auto-return, battery indicator, and disk settings: applied immediately and saved to NVS.
@@ -131,17 +132,21 @@ Install PlatformIO with `sudo pacman -S platformio` or `uv tool install platform
 
 | Button | Action |
 | --- | --- |
-| A, short press | play/pause on Media; cycle System pages; select in the menu; change a value in Settings or Display |
+| A, short press | play/pause on Home and Media; cycle System pages; select in the menu; change a value in Settings or Display |
 | A, hold ~0.5 s | previous track |
-| B | next track on Media; next item in the menu; select a row in Settings or Display |
+| B | next track on Home and Media; next item in the menu; select a row in Settings or Display |
 | Power, short press | open or close the screen list |
 | Power, hold | hardware power on/off of the board |
 
-Buttons A and B work on the Media screen when the PC connection is up, fresh state has been received, and a track is playing. If the screen is dimmed or off, the first press of A or B only restores brightness and does not send a command; a short press of power restores brightness and opens the menu. On the System screen, A cycles the three telemetry pages and B does nothing. In Settings and Display, B selects a row and A changes its value. When auto-return is enabled, inactivity on any screen other than Media returns to Media after the selected delay.
+Buttons A and B work on the Home and Media screens when the PC connection is up, fresh state has been received, and a track is playing. If the screen is dimmed or off, the first press of A or B only restores brightness and does not send a command; a short press of power restores brightness and opens the menu. On the System screen, A cycles the three telemetry pages and B does nothing. In Settings and Display, B selects a row and A changes its value. When auto-return is enabled, inactivity on any screen other than Home returns to Home after the selected delay.
 
 ## Display
 
-Resolution 240×135, landscape orientation. On the left is a 96×96 cover (or a note placeholder if missing or not loaded yet); on the right are the title (one or two lines wrapped by words, or a marquee if it does not fit), artist, progress bar, time, and playback icon. The top right corner shows the battery indicator. Separate screens are shown while connecting to Wi-Fi and the PC, when the connection is lost, and when nothing is playing. A short press of the power button opens the screen list overlay on top of the current screen.
+Resolution 240×135, landscape orientation. Separate screens are shown while connecting to Wi-Fi and the PC, when the connection is lost, and when nothing is playing. A short press of the power button opens the screen list overlay on top of the current screen.
+
+The Home screen is the default on boot. It shows the PC local time as `HH:MM` at top left (or `--:--` when the PC clock is unavailable), a 48×48 downscaled cover, title and artist (marquee on overflow), progress bar, and track time. Below is a compact metric grid: CPU load and temperature, GPU load and temperature, RAM used/total, selected disk usage in percent, and network receive/send rates; unavailable sensors show `--`, and CPU/RAM/disk fall back to the legacy `system` object when extended telemetry is absent. The selected background style applies, and battery visibility follows Display.
+
+The Media screen shows a 96×96 cover (or a note placeholder if missing or not loaded yet) on the left and, on the right, the title (one or two lines wrapped by words, or a marquee if it does not fit), artist, progress bar, time, and playback icon. The top right corner shows the battery indicator.
 
 The System screen has three pages, with `1/3`, `2/3`, or `3/3` in the header. The overview page shows CPU, temperature, memory, the disk selected on the Display screen, and PC uptime; the second page shows GPU load, GPU temperature, VRAM, and network receive/send rates; the third page lists the top five processes with CPU and memory. An unavailable sensor is displayed as `--`, an empty process list shows `No processes`, and if the server sends no telemetry the screen shows `No PC data` (in Russian: «Нет данных ПК»). Labels, units, and values follow the selected interface language.
 
@@ -149,7 +154,7 @@ Settings has five rows: **Brightness** (40, 80, 120, 160, 200, 255), **Auto-dim*
 
 With the gradient background, the cover's dominant color is darkened and turned into an ordered-dithered vertical gradient (at RGB565 precision to avoid banding); the solid mode uses flat `COLOR_BG`. The chosen background applies to all screens, and text is drawn without a backing panel, so the background remains visible across the whole screen.
 
-Without button presses or track changes, after the selected auto-dim delay (30 seconds by default) brightness dims to the brightness chosen on Display (30 by default); auto-dim can be disabled in Settings. Auto-off is disabled by default and, when enabled, turns the backlight off after 1, 5, or 15 minutes of inactivity. Pressing A/B, a short press of power, or a track change restores full brightness. Auto-return is disabled by default; when enabled on Display, inactivity on System, Settings, or Display returns to Media after 15, 30, or 60 seconds.
+Without button presses or track changes, after the selected auto-dim delay (30 seconds by default) brightness dims to the brightness chosen on Display (30 by default); auto-dim can be disabled in Settings. Auto-off is disabled by default and, when enabled, turns the backlight off after 1, 5, or 15 minutes of inactivity. Pressing A/B, a short press of power, or a track change restores full brightness. Auto-return is disabled by default; when enabled on Display, inactivity on any screen other than Home returns to Home after 15, 30, or 60 seconds.
 
 Track position between server messages is interpolated on the device using `millis()`, and the server sends an update once per second while playing.
 
@@ -209,14 +214,16 @@ Extended telemetry is served separately so the `/ws` payload stays compatible: `
   "disks": [
     {"path": "/", "used_mib": 244100, "total_mib": 512000}
   ],
-  "disk": "/"
+  "disk": "/",
+  "clock": {"epoch": 1766489520, "offset": 10800}
 }
 ```
 
 - `gpu` — object from DRM sysfs (`load` in percent, `temp` in °C, `vram_*` in MiB) or `null` when no supported GPU is found; unavailable GPU sensors are `null`;
 - `network` — the default-route interface and rates in bytes per second (`rx_bps`, `tx_bps`), `null` on the first sample or when the interface changes;
 - `processes` — up to five processes sorted by CPU then memory (`pid`, `name`, `cpu` percent, `mem_mib`);
-- `disks` — up to six filesystem mounts with `path`, `used_mib`, and `total_mib`, selected `--disk` first; `disk` is the configured primary path.
+- `disks` — up to six filesystem mounts with `path`, `used_mib`, and `total_mib`, selected `--disk` first; `disk` is the configured primary path;
+- `clock` — `epoch` (UTC seconds at sample time) and `offset` (the PC's local UTC offset in seconds, east positive), used for the Home clock.
 
 `GET /telemetry/ws` sends the current object on connect and an update once per second, including while playback is paused or stopped.
 
@@ -262,9 +269,9 @@ python3 tools/render_screens.py   # requires Pillow; writes docs/screenshots/{ru
 - `moc` and players without MPRIS are not supported.
 - Only play/pause, next, and previous track are available. Seek, volume, shuffle/repeat, player switching, and likes are not supported.
 - The `album` field from JSON is not displayed.
-- The display layout is fixed: 96×96 cover, landscape orientation. The firmware does not support `--art-size` values other than 96.
+- The display layout is fixed: Media uses a 96×96 cover (Home downsamples it to 48×48), landscape orientation. The firmware does not support `--art-size` values other than 96.
 - Settings and Display cover brightness (steps 40–255), auto-dim delay (15/30/60/120 s or off), auto-off delay (1/5/15 min or off), background style (solid or gradient), interface language (Russian or English), rotation (0/180°), dim brightness (10/30/60/100), auto-return (off/15/30/60 s), battery indicator visibility, and primary disk selection.
-- Telemetry is Linux-specific: temperature and GPU data may be unavailable depending on the system's thermal zones and DRM drivers; network rates cover only the default-route interface, processes are limited to the top five, and disks to six non-pseudo filesystem mounts.
+- Telemetry is Linux-specific: temperature and GPU data may be unavailable depending on the system's thermal zones and DRM drivers; network rates cover only the default-route interface, processes are limited to the top five, and disks to six non-pseudo filesystem mounts. The Home clock is derived from the PC clock sent in telemetry, so it updates while telemetry is connected and shows `--:--` without it.
 - Wi-Fi credentials and the PC address are set in `config.h` at build time; there is no captive portal, WiFiManager, or OTA.
 - The last track and cover are not persisted across reboots.
 - The interface supports only Russian and English; both string tables are built into the firmware, and track metadata is shown as provided by the player.

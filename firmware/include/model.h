@@ -55,6 +55,14 @@ struct DiskState {
   uint32_t totalMiB = 0;
 };
 
+// PC local clock from the extended telemetry; synced once per telemetry frame.
+struct ClockState {
+  bool valid = false;
+  int64_t epoch = 0;    // UTC seconds at the last sync
+  int32_t offset = 0;   // local UTC offset in seconds (east positive)
+  uint32_t syncedMs = 0;  // millis() when epoch was received
+};
+
 // Extended PC telemetry served separately over /telemetry and /telemetry/ws so
 // the original state payload stays compatible with existing clients/tests.
 struct TelemetryState {
@@ -66,6 +74,7 @@ struct TelemetryState {
   DiskState disks[MAX_TELEMETRY_DISKS];
   uint8_t diskCount = 0;
   char disk[32] = "";  // PC's primary disk path
+  ClockState clock;
 };
 
 // Playback state shared between the network layer and the UI.

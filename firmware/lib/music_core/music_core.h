@@ -21,6 +21,12 @@ float current_position(float pos_base, bool playing, uint32_t base_ms, uint32_t 
                        float duration);
 int progress_width(float pos, float duration, int width);
 
+// Local PC clock synced from telemetry: epoch is UTC seconds at sync, offset is
+// the PC's local UTC offset in seconds, elapsed_ms comes from millis().
+uint32_t clock_local_seconds(int64_t epoch, int32_t offset, uint32_t elapsed_ms);
+// Formats local time as "HH:MM" (24-hour), or "--:--" when unavailable.
+void format_clock(char *out, size_t cap, bool available, uint32_t second_of_day);
+
 // Appends "?token=..." to path with percent-encoding; an empty/null token
 // leaves the path unchanged. Returns false (and clears out) on overflow.
 bool build_url_path(char *out, size_t cap, const char *path, const char *token);
@@ -119,6 +125,12 @@ enum class ExtraTextKey : uint8_t {
 };
 
 const char *extra_text(ExtraTextKey key, Language language);
+
+// Short localized strings for the Home screen. Kept separate from TextKey and
+// ExtraTextKey so the existing tables stay unchanged.
+enum class HomeTextKey : uint8_t { Title, Ram, NetDown, NetUp, Count };
+
+const char *home_text(HomeTextKey key, Language language);
 
 // PC telemetry values from musicd's optional "system" object. Unavailable
 // sensors are passed as available=false and render as "--".
@@ -219,6 +231,10 @@ class AutoReturn {
   uint32_t last_activity_ms_ = 0;
   bool fired_ = false;
 };
+
+// True once when auto-return should switch the UI back to the Home screen.
+// Home itself is the target, so it never triggers a return.
+bool auto_return_to_home(AutoReturn &ar, uint32_t now, bool eligible, bool on_home);
 
 enum class ScreenLevel : uint8_t { Awake, Dimmed, Off };
 
