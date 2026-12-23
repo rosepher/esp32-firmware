@@ -28,10 +28,14 @@ constexpr uint32_t ART_HTTP_TIMEOUT_MS = 6000;
 constexpr uint32_t DIM_AFTER_MS = 30000;
 
 WebSocketsClient ws;
+WebSocketsClient wsTelemetry;
 PlayerState state;
 uint8_t activeScreen = 0;  // index in ui::screens(), Multimedia on boot
+uint8_t systemPage = 0;    // 0 overview, 1 GPU/network, 2 processes
 music_core::Menu screenMenu;
 music_core::Settings settings;
+music_core::DisplayOptions display;
+music_core::AutoReturn autoReturn;
 
 alignas(4) uint8_t artBuf[ART_BYTES];
 music_core::ArtFetcher artFetcher(artBuf, ART_BYTES, ART_HTTP_TIMEOUT_MS);
@@ -60,6 +64,7 @@ bool wakeIgnoreB = false;
 
 char serverLabel[48];
 char wsPath[192] = "/ws";
+char telemetryPath[192] = "/telemetry/ws";
 
 void closeArtSocket() {
   if (artFd >= 0) {
@@ -243,12 +248,21 @@ bool onSettingsScreen() {
   return screenAt(activeScreen).id == ui::ScreenId::Settings;
 }
 
+bool onDisplayScreen() {
+  return screenAt(activeScreen).id == ui::ScreenId::Display;
+}
+
+bool onSystemScreen() {
+  return screenAt(activeScreen).id == ui::ScreenId::System;
+}
+
 ui::ScreenContext screenContext() {
-  return {&state, haveCurrentArt() ? artBuf : nullptr, &settings};
+  return {&state, haveCurrentArt() ? artBuf : nullptr, &settings, &display, systemPage};
 }
 
 void loadSettings() {
   settings.configure(SCREEN_BRIGHTNESS, DIM_AFTER_MS);
+  display.configure();
   Preferences prefs;
   if (!prefs.begin("settings", true)) return;
   const int storedBrightness = prefs.getInt("brightness", settings.brightness);
@@ -261,8 +275,16 @@ void loadSettings() {
   const int storedLang =
       prefs.isKey("lang") ? prefs.getInt("lang", static_cast<int>(settings.language))
                           : static_cast<int>(settings.language);
+  const int storedFlip = prefs.getInt("flip", display.flipped ? 1 : 0);
+  const int storedDimBrightness =
+      prefs.getInt("dim_br", display.dimBrightness);
+  const uint32_t storedReturn =
+      prefs.isKey("ret_ms") ? prefs.getUInt("ret_ms", display.returnMs) : display.returnMs;
+  const int storedBattery = prefs.getInt("batt", display.showBattery ? 1 : 0);
+  const int storedDisk = prefs.getInt("disk", display.diskIndex);
   prefs.end();
   settings.restore(storedBrightness, storedDim, storedOff, storedBg, storedLang);
+  display.restore(storedFlip, storedDimBrightness, storedReturn, storedBattery, storedDisk);
 }
 
 void saveSettings() {
@@ -279,11 +301,33 @@ void saveSettings() {
   prefs.end();
 }
 
+void saveDisplaySettings() {
+  Preferences prefs;
+  if (!prefs.begin("settings", false)) {
+    Serial.println("display: nvs write failed");
+    return;
+  }
+  prefs.putInt("flip", display.flipped ? 1 : 0);
+  prefs.putInt("dim_br", display.dimBrightness);
+  prefs.putUInt("ret_ms", display.returnMs);
+  prefs.putInt("batt", display.showBattery ? 1 : 0);
+  prefs.putInt("disk", display.diskIndex);
+  prefs.end();
+}
+
 void applyChangedSettings(uint32_t now) {
   ui::setBaseBrightness(settings.brightness);
   screenTimer.setTimers(settings.dimMs, settings.offMs, now);
   ui::setScreenLevel(screenTimer.update(now));
   saveSettings();
+}
+
+void applyChangedDisplay(uint32_t now) {
+  ui::applyRotation(display.flipped);
+  ui::setDimBrightness(display.dimBrightness);
+  ui::setShowBattery(display.showBattery);
+  autoReturn.configure(display.returnMs, now);
+  saveDisplaySettings();
 }
 
 void renderActiveScreen() {
@@ -378,6 +422,158 @@ SystemState parseSystem(JsonDocument &doc) {
   return next;
 }
 
+bool same_float(bool has_a, float a, bool has_b, float b) {
+  return has_a == has_b && (!has_a || fabsf(a - b) < 0.05f);
+}
+
+bool same_telemetry(const TelemetryState &a, const TelemetryState &b) {
+  if (a.valid != b.valid) return false;
+  if (!a.valid) return true;
+  if (strcmp(a.disk, b.disk) != 0) return false;
+
+  if (a.gpu.valid != b.gpu.valid) return false;
+  if (a.gpu.valid) {
+    const GpuState &ga = a.gpu;
+    const GpuState &gb = b.gpu;
+    if (!same_float(ga.hasLoad, ga.load, gb.hasLoad, gb.load) ||
+        !same_float(ga.hasTemp, ga.temp, gb.hasTemp, gb.temp) ||
+        ga.hasVram != gb.hasVram ||
+        (ga.hasVram && (ga.vramUsedMiB != gb.vramUsedMiB ||
+                        ga.vramTotalMiB != gb.vramTotalMiB))) {
+      return false;
+    }
+  }
+
+  if (a.network.valid != b.network.valid) return false;
+  if (a.network.valid) {
+    const NetworkState &na = a.network;
+    const NetworkState &nb = b.network;
+    if (strcmp(na.iface, nb.iface) != 0 ||
+        !same_float(na.hasRx, na.rxBps, nb.hasRx, nb.rxBps) ||
+        !same_float(na.hasTx, na.txBps, nb.hasTx, nb.txBps)) {
+      return false;
+    }
+  }
+
+  if (a.processCount != b.processCount) return false;
+  for (uint8_t i = 0; i < a.processCount && i < MAX_TELEMETRY_PROCESSES; i++) {
+    const ProcessState &pa = a.processes[i];
+    const ProcessState &pb = b.processes[i];
+    if (pa.pid != pb.pid || strcmp(pa.name, pb.name) != 0 ||
+        fabsf(pa.cpu - pb.cpu) >= 0.05f || pa.memMiB != pb.memMiB) {
+      return false;
+    }
+  }
+
+  if (a.diskCount != b.diskCount) return false;
+  for (uint8_t i = 0; i < a.diskCount && i < MAX_TELEMETRY_DISKS; i++) {
+    const DiskState &da = a.disks[i];
+    const DiskState &db = b.disks[i];
+    if (strcmp(da.path, db.path) != 0 || da.usedMiB != db.usedMiB ||
+        da.totalMiB != db.totalMiB) {
+      return false;
+    }
+  }
+  return true;
+}
+
+TelemetryState parseTelemetry(const uint8_t *payload, size_t length, bool &ok) {
+  TelemetryState next{};
+  ok = false;
+  JsonDocument doc;
+  if (deserializeJson(doc, payload, length) != DeserializationError::Ok) return next;
+  JsonObjectConst root = doc.as<JsonObjectConst>();
+  if (root.isNull()) return next;
+  ok = true;
+  next.valid = true;
+
+  JsonObjectConst gpu = root["gpu"].as<JsonObjectConst>();
+  if (!gpu.isNull()) {
+    next.gpu.valid = true;
+    next.gpu.hasLoad = read_float(gpu["load"], next.gpu.load);
+    next.gpu.hasTemp = read_float(gpu["temp"], next.gpu.temp);
+    uint32_t used = 0;
+    uint32_t total = 0;
+    if (read_u32(gpu["vram_used"], used) && read_u32(gpu["vram_total"], total)) {
+      next.gpu.hasVram = true;
+      next.gpu.vramUsedMiB = used;
+      next.gpu.vramTotalMiB = total;
+    }
+  }
+
+  JsonObjectConst network = root["network"].as<JsonObjectConst>();
+  if (!network.isNull()) {
+    next.network.valid = true;
+    if (network["iface"].is<const char *>()) {
+      music_core::copy_str(next.network.iface, sizeof(next.network.iface),
+                           network["iface"].as<const char *>());
+    }
+    next.network.hasRx = read_float(network["rx_bps"], next.network.rxBps);
+    next.network.hasTx = read_float(network["tx_bps"], next.network.txBps);
+  }
+
+  JsonArrayConst procs = root["processes"].as<JsonArrayConst>();
+  if (!procs.isNull()) {
+    const size_t count = procs.size();
+    for (size_t i = 0; i < count && next.processCount < MAX_TELEMETRY_PROCESSES; i++) {
+      JsonObjectConst proc = procs[i].as<JsonObjectConst>();
+      if (proc.isNull()) continue;
+      ProcessState &dst = next.processes[next.processCount];
+      uint32_t pid = 0;
+      read_u32(proc["pid"], pid);
+      dst.pid = pid > 65535u ? 65535u : static_cast<uint16_t>(pid);
+      const char *name = proc["name"].is<const char *>() ? proc["name"].as<const char *>() : "";
+      music_core::sanitize(dst.name, sizeof(dst.name), name);
+      read_float(proc["cpu"], dst.cpu);
+      read_u32(proc["mem_mib"], dst.memMiB);
+      next.processCount++;
+    }
+  }
+
+  JsonArrayConst disks = root["disks"].as<JsonArrayConst>();
+  if (!disks.isNull()) {
+    const size_t count = disks.size();
+    for (size_t i = 0; i < count && next.diskCount < MAX_TELEMETRY_DISKS; i++) {
+      JsonObjectConst disk = disks[i].as<JsonObjectConst>();
+      if (disk.isNull()) continue;
+      const char *path = disk["path"].is<const char *>() ? disk["path"].as<const char *>() : "";
+      if (!path[0]) continue;
+      DiskState &dst = next.disks[next.diskCount];
+      music_core::copy_utf8(dst.path, sizeof(dst.path), path);
+      read_u32(disk["used_mib"], dst.usedMiB);
+      read_u32(disk["total_mib"], dst.totalMiB);
+      next.diskCount++;
+    }
+  }
+
+  if (root["disk"].is<const char *>()) {
+    music_core::copy_utf8(next.disk, sizeof(next.disk), root["disk"].as<const char *>());
+  }
+  return next;
+}
+
+void parseTelemetryMessage(const uint8_t *payload, size_t length) {
+  bool ok = false;
+  const TelemetryState next = parseTelemetry(payload, length, ok);
+  if (!ok || same_telemetry(state.telemetry, next)) return;
+  state.telemetry = next;
+  if (next.valid && next.diskCount > 0 && display.clampDisk(next.diskCount)) {
+    saveDisplaySettings();
+  }
+  systemDirty = true;
+}
+
+void onTelemetryWsEvent(WStype_t type, uint8_t *payload, size_t length) {
+  if (type == WStype_TEXT) {
+    parseTelemetryMessage(payload, length);
+  } else if (type == WStype_DISCONNECTED) {
+    if (state.telemetry.valid) {
+      state.telemetry = TelemetryState{};
+      systemDirty = true;
+    }
+  }
+}
+
 void parseState(const uint8_t *payload, size_t length) {
   JsonDocument doc;
   if (deserializeJson(doc, payload, length) != DeserializationError::Ok) {
@@ -461,6 +657,7 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t length) {
       stateDirty = false;
       transportDirty = false;
       artFetcher.reset_retries();
+      autoReturn.activity(millis());
       break;
     case WStype_DISCONNECTED:
       Serial.println("ws: disconnected");
@@ -473,6 +670,7 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t length) {
         stateDirty = false;
         transportDirty = false;
         systemDirty = false;
+        state.telemetry = TelemetryState{};
         ui::showMessage(
             music_core::text(music_core::TextKey::NoPcConnection, settings.language),
             serverLabel);
@@ -518,6 +716,44 @@ void handleButtons(uint32_t now, bool powerClicked) {
     } else if (bClick) {
       screenMenu.next();
       ui::drawMenu(screenMenu.highlight(), settings.language);
+    }
+    return;
+  }
+
+  if (onSystemScreen()) {
+    const bool aClick = M5.BtnA.wasClicked() && !wakeIgnoreA;
+    if (M5.BtnA.wasReleased()) wakeIgnoreA = false;
+    if (M5.BtnB.wasReleased()) wakeIgnoreB = false;
+    aButton.release();
+    if (aClick) {
+      systemPage = static_cast<uint8_t>((systemPage + 1) % ui::SYSTEM_PAGE_COUNT);
+      renderActiveScreen();
+    }
+    return;
+  }
+
+  if (onDisplayScreen()) {
+    const bool aClick = M5.BtnA.wasClicked() && !wakeIgnoreA;
+    const bool bClick = M5.BtnB.wasClicked() && !wakeIgnoreB;
+    if (M5.BtnA.wasReleased()) wakeIgnoreA = false;
+    if (M5.BtnB.wasReleased()) wakeIgnoreB = false;
+    aButton.release();
+    if (aClick) {
+      const uint8_t diskCount =
+          state.telemetry.valid && state.telemetry.diskCount > 0 ? state.telemetry.diskCount : 1;
+      const bool prevFlipped = display.flipped;
+      const bool prevBattery = display.showBattery;
+      if (display.changeSelected(diskCount)) {
+        applyChangedDisplay(now);
+        if (display.flipped != prevFlipped || display.showBattery != prevBattery) {
+          renderActiveScreen();
+        } else {
+          refreshActiveScreen();
+        }
+      }
+    } else if (bClick) {
+      display.nextRow();
+      refreshActiveScreen();
     }
     return;
   }
@@ -597,20 +833,29 @@ void setup() {
   cfg.internal_spk = false;
   cfg.internal_mic = false;
   M5.begin(cfg);
-  M5.Display.setRotation(SCREEN_ROTATION);
+  ui::applyRotation(display.flipped);
   ui::setBaseBrightness(settings.brightness);
+  ui::setDimBrightness(display.dimBrightness);
+  ui::setShowBattery(display.showBattery);
   screenTimer.setTimers(settings.dimMs, settings.offMs, millis());
+  autoReturn.configure(display.returnMs, millis());
 
   snprintf(serverLabel, sizeof(serverLabel), "%s:%d", MUSICD_HOST, MUSICD_PORT);
   if (!music_core::build_url_path(wsPath, sizeof(wsPath), "/ws", MUSICD_TOKEN)) {
     Serial.println("ws: token too long, using /ws");
     music_core::copy_str(wsPath, sizeof(wsPath), "/ws");
   }
+  if (!music_core::build_url_path(telemetryPath, sizeof(telemetryPath), "/telemetry/ws",
+                                  MUSICD_TOKEN)) {
+    Serial.println("telemetry ws: token too long, using /telemetry/ws");
+    music_core::copy_str(telemetryPath, sizeof(telemetryPath), "/telemetry/ws");
+  }
   ui::begin();
   ui::showMessage(music_core::text(music_core::TextKey::ConnectingWifi, settings.language),
                   WIFI_SSID);
 
   ws.onEvent(onWsEvent);
+  wsTelemetry.onEvent(onTelemetryWsEvent);
 
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("m5stick-music");
@@ -635,8 +880,14 @@ void loop() {
     }
   }
   if (powerClicked) screenTimer.activity(now);
+  if (aPressed || bPressed || powerClicked) autoReturn.activity(now);
   handleButtons(now, powerClicked);
   ui::setScreenLevel(screenTimer.update(now));
+  if (autoReturn.due(now, state.connected && !waitingFresh && !screenMenu.is_open() &&
+                              !onMultimediaScreen())) {
+    activeScreen = 0;
+    renderActiveScreen();
+  }
 
   bool wifiUp = (WiFi.status() == WL_CONNECTED);
   if (wifiUp != wifiWasUp) {
@@ -651,9 +902,13 @@ void loop() {
       ws.begin(MUSICD_HOST, MUSICD_PORT, wsPath);
       ws.setReconnectInterval(1500);
       ws.enableHeartbeat(10000, 2000, 2);
+      wsTelemetry.begin(MUSICD_HOST, MUSICD_PORT, telemetryPath);
+      wsTelemetry.setReconnectInterval(1500);
+      wsTelemetry.enableHeartbeat(10000, 2000, 2);
     } else {
       Serial.println("wifi: disconnected");
       ws.disconnect();
+      wsTelemetry.disconnect();
       artFetcher.abort();
       closeArtSocket();
       state.connected = false;
@@ -662,6 +917,7 @@ void loop() {
       stateDirty = false;
       transportDirty = false;
       systemDirty = false;
+      state.telemetry = TelemetryState{};
       ui::showMessage(music_core::text(music_core::TextKey::ConnectingWifi, settings.language),
                       WIFI_SSID);
       wifiStartedMs = millis();
@@ -670,6 +926,7 @@ void loop() {
 
   if (wifiUp) {
     ws.loop();
+    wsTelemetry.loop();
     if (!state.connected && !pcWaitTimedOut && millis() - pcWaitStartMs >= 5000) {
       pcWaitTimedOut = true;
       ui::showMessage(music_core::text(music_core::TextKey::NoPcConnection, settings.language),
@@ -680,8 +937,10 @@ void loop() {
         if (stateDirty) {
           renderActiveScreen();
         } else {
+          const ui::ScreenId activeId = screenAt(activeScreen).id;
           const bool system_on_screen =
-              systemDirty && screenAt(activeScreen).id == ui::ScreenId::System;
+              systemDirty &&
+              (activeId == ui::ScreenId::System || activeId == ui::ScreenId::Display);
           if (transportDirty || system_on_screen) {
             transportDirty = false;
             systemDirty = false;

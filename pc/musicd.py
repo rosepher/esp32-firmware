@@ -359,13 +359,16 @@ class Bridge:
         interval: float,
         system_interval: float = 1.0,
         collector: MetricsCollector | None = None,
+        disk_path: str = "/",
     ):
         self.interval = interval
         self.system_interval = system_interval
-        self.collector = collector or MetricsCollector()
+        self.collector = collector or MetricsCollector(disk_path=disk_path)
         self.system = self.collector.collect()
+        self.telemetry = self.collector.collect_extras()
         self.art = ArtStore(art_size, bg)
         self.clients: set[web.WebSocketResponse] = set()
+        self.telemetry_clients: set[web.WebSocketResponse] = set()
         self.active: str | None = None
         self.state = Track()
         self.last_identity: tuple | None = None
@@ -381,10 +384,11 @@ class Bridge:
 
     def refresh_system(self) -> bool:
         system = self.collector.collect()
-        if system == self.system:
-            return False
+        telemetry = self.collector.collect_extras()
+        changed = system != self.system
         self.system = system
-        return True
+        self.telemetry = telemetry
+        return changed
 
     async def poll(self) -> None:
         players = await list_players()
@@ -465,6 +469,19 @@ class Bridge:
         for ws in dead:
             self.clients.discard(ws)
 
+    async def broadcast_telemetry(self) -> None:
+        if not self.telemetry_clients:
+            return
+        payload = json.dumps(self.telemetry, ensure_ascii=False)
+        dead = []
+        for ws in list(self.telemetry_clients):
+            try:
+                await ws.send_str(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.telemetry_clients.discard(ws)
+
     async def command(self, name: str) -> None:
         action = COMMANDS.get(name)
         if action is None:
@@ -495,6 +512,7 @@ class Bridge:
             try:
                 if self.refresh_system():
                     await self.maybe_broadcast()
+                await self.broadcast_telemetry()
             except Exception:
                 log.exception("system poll failed")
 
@@ -546,6 +564,24 @@ def build_app(bridge: Bridge, token: str = "") -> web.Application:
             log.info("client disconnected (%d left)", len(bridge.clients))
         return ws
 
+    async def telemetry_handler(request: web.Request) -> web.Response:
+        require_token(request)
+        return web.json_response(bridge.telemetry)
+
+    async def telemetry_ws_handler(request: web.Request) -> web.WebSocketResponse:
+        require_token(request)
+        ws = web.WebSocketResponse(heartbeat=10.0)
+        await ws.prepare(request)
+        bridge.telemetry_clients.add(ws)
+        try:
+            await ws.send_str(json.dumps(bridge.telemetry, ensure_ascii=False))
+            async for msg in ws:
+                if msg.type == WSMsgType.ERROR:
+                    break
+        finally:
+            bridge.telemetry_clients.discard(ws)
+        return ws
+
     async def art_handler(request: web.Request) -> web.Response:
         require_token(request)
         h = request.match_info["hash"]
@@ -561,6 +597,8 @@ def build_app(bridge: Bridge, token: str = "") -> web.Application:
     app.router.add_get("/", index)
     app.router.add_get("/state", state_handler)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/telemetry", telemetry_handler)
+    app.router.add_get("/telemetry/ws", telemetry_ws_handler)
     app.router.add_get("/art/{hash}", art_handler)
     return app
 
@@ -578,6 +616,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--interval", type=float, default=0.4, help="poll interval in seconds")
     parser.add_argument(
+        "--disk",
+        default="/",
+        help="filesystem path shown as the primary disk (default: /)",
+    )
+    parser.add_argument(
         "--token",
         default=os.environ.get("MUSICD_TOKEN", ""),
         help="require a token for /ws, /art and /state (default: $MUSICD_TOKEN or empty)",
@@ -594,7 +637,7 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(message)s",
         datefmt="%H:%M:%S",
     )
-    bridge = Bridge(args.art_size, args.art_bg, args.interval)
+    bridge = Bridge(args.art_size, args.art_bg, args.interval, disk_path=args.disk)
 
     if args.once:
         asyncio.run(bridge.poll())

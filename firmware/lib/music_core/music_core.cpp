@@ -428,6 +428,43 @@ void format_uptime(char *out, size_t cap, bool available, uint32_t seconds, Lang
   }
 }
 
+void format_rate(char *out, size_t cap, bool available, float bytes_per_sec,
+                 Language language) {
+  if (!out || cap == 0) return;
+  if (!available) {
+    snprintf(out, cap, "--");
+    return;
+  }
+  if (bytes_per_sec < 0.0f) bytes_per_sec = 0.0f;
+  const bool en = language == Language::English;
+  if (bytes_per_sec < 1024.0f) {
+    snprintf(out, cap, en ? "%.0f B/s" : "%.0f Б/с", bytes_per_sec);
+  } else if (bytes_per_sec < 1024.0f * 1024.0f) {
+    snprintf(out, cap, en ? "%.1f KB/s" : "%.1f КБ/с", bytes_per_sec / 1024.0f);
+  } else {
+    snprintf(out, cap, en ? "%.1f MB/s" : "%.1f МБ/с", bytes_per_sec / (1024.0f * 1024.0f));
+  }
+}
+
+void format_process(char *out, size_t cap, bool available, float cpu_percent,
+                    uint32_t mem_mib, Language language) {
+  if (!out || cap == 0) return;
+  if (!available) {
+    snprintf(out, cap, "--");
+    return;
+  }
+  if (cpu_percent < 0.0f) cpu_percent = 0.0f;
+  if (cpu_percent > 100.0f) cpu_percent = 100.0f;
+  const bool en = language == Language::English;
+  if (mem_mib >= 1024) {
+    snprintf(out, cap, en ? "%.0f%% · %.1f GB" : "%.0f%% · %.1f ГБ", cpu_percent,
+             mem_mib / 1024.0f);
+  } else {
+    snprintf(out, cap, en ? "%.0f%% · %u MB" : "%.0f%% · %u МБ", cpu_percent,
+             static_cast<unsigned>(mem_mib));
+  }
+}
+
 namespace {
 
 constexpr int BRIGHTNESS_OPTIONS[] = {40, 80, 120, 160, 200, 255};
@@ -485,6 +522,51 @@ static_assert(sizeof(TEXT_RU) / sizeof(TEXT_RU[0]) == static_cast<size_t>(TextKe
 static_assert(sizeof(TEXT_EN) / sizeof(TEXT_EN[0]) == static_cast<size_t>(TextKey::Count),
               "TEXT_EN must match TextKey");
 
+const char *const EXTRA_TEXT_RU[] = {
+    "Экран",
+    "Поворот",
+    "Яркость затемнения",
+    "Автовозврат",
+    "Батарея",
+    "Диск",
+    "Обычный",
+    "Перевёрнутый",
+    "Вкл",
+    "Выкл",
+    "GPU",
+    "Темп. GPU",
+    "Видеопамять",
+    "Приём сети",
+    "Отдача сети",
+    "Нет процессов",
+};
+
+const char *const EXTRA_TEXT_EN[] = {
+    "Display",
+    "Rotation",
+    "Dim brightness",
+    "Auto-return",
+    "Battery",
+    "Disk",
+    "Normal",
+    "Flipped",
+    "On",
+    "Off",
+    "GPU",
+    "GPU temp",
+    "VRAM",
+    "Download",
+    "Upload",
+    "No processes",
+};
+
+static_assert(sizeof(EXTRA_TEXT_RU) / sizeof(EXTRA_TEXT_RU[0]) ==
+                  static_cast<size_t>(ExtraTextKey::Count),
+              "EXTRA_TEXT_RU must match ExtraTextKey");
+static_assert(sizeof(EXTRA_TEXT_EN) / sizeof(EXTRA_TEXT_EN[0]) ==
+                  static_cast<size_t>(ExtraTextKey::Count),
+              "EXTRA_TEXT_EN must match ExtraTextKey");
+
 uint32_t next_option(const uint32_t *options, size_t count, uint32_t current) {
   for (size_t i = 0; i < count; i++) {
     if (options[i] == current) return options[(i + 1) % count];
@@ -507,6 +589,12 @@ const char *text(TextKey key, Language language) {
   const size_t index = static_cast<size_t>(key);
   if (index >= static_cast<size_t>(TextKey::Count)) return "";
   return (language == Language::English ? TEXT_EN : TEXT_RU)[index];
+}
+
+const char *extra_text(ExtraTextKey key, Language language) {
+  const size_t index = static_cast<size_t>(key);
+  if (index >= static_cast<size_t>(ExtraTextKey::Count)) return "";
+  return (language == Language::English ? EXTRA_TEXT_EN : EXTRA_TEXT_RU)[index];
 }
 
 bool validBrightness(int brightness) {
@@ -613,6 +701,121 @@ bool Settings::changeSelected() {
     return true;
   }
   language = language == Language::Russian ? Language::English : Language::Russian;
+  return true;
+}
+
+namespace {
+
+constexpr int DIM_BRIGHTNESS_OPTIONS[] = {10, 30, 60, 100};
+constexpr uint32_t RETURN_OPTIONS[] = {0, 15000, 30000, 60000};
+
+bool validFlag(int value) { return value == 0 || value == 1; }
+
+}  // namespace
+
+bool validDimBrightness(int brightness) {
+  for (int option : DIM_BRIGHTNESS_OPTIONS) {
+    if (brightness == option) return true;
+  }
+  return false;
+}
+
+bool validReturnMs(uint32_t return_ms) {
+  for (uint32_t option : RETURN_OPTIONS) {
+    if (return_ms == option) return true;
+  }
+  return false;
+}
+
+const char *rotation_name(bool flipped, Language language) {
+  const ExtraTextKey key =
+      flipped ? ExtraTextKey::RotationFlipped : ExtraTextKey::RotationNormal;
+  return extra_text(key, language);
+}
+
+const char *on_off_name(bool on, Language language) {
+  return extra_text(on ? ExtraTextKey::ValueOn : ExtraTextKey::ValueOff, language);
+}
+
+void DisplayOptions::configure() {
+  flipped = false;
+  dimBrightness = DISPLAY_DIM_DEFAULT;
+  returnMs = DISPLAY_RETURN_DEFAULT_MS;
+  showBattery = true;
+  diskIndex = 0;
+  row = 0;
+}
+
+void DisplayOptions::restore(int stored_flipped, int stored_dim_brightness,
+                             uint32_t stored_return_ms, int stored_show_battery,
+                             int stored_disk_index) {
+  if (validFlag(stored_flipped)) flipped = stored_flipped != 0;
+  if (validDimBrightness(stored_dim_brightness)) dimBrightness = stored_dim_brightness;
+  if (validReturnMs(stored_return_ms)) returnMs = stored_return_ms;
+  if (validFlag(stored_show_battery)) showBattery = stored_show_battery != 0;
+  if (stored_disk_index >= 0 && stored_disk_index <= 255) {
+    diskIndex = static_cast<uint8_t>(stored_disk_index);
+  }
+}
+
+void DisplayOptions::nextRow() {
+  row = static_cast<uint8_t>((row + 1) % ROW_COUNT);
+}
+
+bool DisplayOptions::changeSelected(uint8_t diskCount) {
+  if (row == 0) {
+    flipped = !flipped;
+    return true;
+  }
+  if (row == 1) {
+    int next = DIM_BRIGHTNESS_OPTIONS[0];
+    for (int option : DIM_BRIGHTNESS_OPTIONS) {
+      if (option > dimBrightness) {
+        next = option;
+        break;
+      }
+    }
+    if (next == dimBrightness) return false;
+    dimBrightness = next;
+    return true;
+  }
+  if (row == 2) {
+    uint32_t next =
+        next_option(RETURN_OPTIONS, sizeof(RETURN_OPTIONS) / sizeof(RETURN_OPTIONS[0]),
+                    returnMs);
+    if (next == returnMs) return false;
+    returnMs = next;
+    return true;
+  }
+  if (row == 3) {
+    showBattery = !showBattery;
+    return true;
+  }
+  if (diskCount <= 1) return false;
+  diskIndex = static_cast<uint8_t>((diskIndex + 1) % diskCount);
+  return true;
+}
+
+bool DisplayOptions::clampDisk(uint8_t diskCount) {
+  if (diskCount == 0 || diskIndex < diskCount) return false;
+  diskIndex = static_cast<uint8_t>(diskCount - 1);
+  return true;
+}
+
+void AutoReturn::configure(uint32_t timeout_ms, uint32_t now) {
+  timeout_ms_ = timeout_ms;
+  activity(now);
+}
+
+void AutoReturn::activity(uint32_t now) {
+  last_activity_ms_ = now;
+  fired_ = false;
+}
+
+bool AutoReturn::due(uint32_t now, bool eligible) {
+  if (timeout_ms_ == 0 || !eligible || fired_) return false;
+  if (now - last_activity_ms_ < timeout_ms_) return false;
+  fired_ = true;
   return true;
 }
 

@@ -96,6 +96,30 @@ enum class TextKey : uint8_t {
 // Localized UI string table shared by the firmware and the preview renderer.
 const char *text(TextKey key, Language language);
 
+// Additional localized strings for the Display screen and extended telemetry.
+// Kept separate from TextKey so the existing table and tests stay unchanged.
+enum class ExtraTextKey : uint8_t {
+  ScreenDisplay,
+  DisplayRotation,
+  DisplayDimBrightness,
+  DisplayAutoReturn,
+  DisplayBattery,
+  DisplayDisk,
+  RotationNormal,
+  RotationFlipped,
+  ValueOn,
+  ValueOff,
+  SystemGpu,
+  SystemGpuTemp,
+  SystemVram,
+  SystemNetDown,
+  SystemNetUp,
+  NoProcesses,
+  Count,
+};
+
+const char *extra_text(ExtraTextKey key, Language language);
+
 // PC telemetry values from musicd's optional "system" object. Unavailable
 // sensors are passed as available=false and render as "--".
 void format_percent(char *out, size_t cap, bool available, float percent);
@@ -104,6 +128,10 @@ void format_storage(char *out, size_t cap, bool available, uint32_t used_mib,
                     uint32_t total_mib, Language language = Language::Russian);
 void format_uptime(char *out, size_t cap, bool available, uint32_t seconds,
                    Language language = Language::Russian);
+void format_rate(char *out, size_t cap, bool available, float bytes_per_sec,
+                 Language language = Language::Russian);
+void format_process(char *out, size_t cap, bool available, float cpu_percent,
+                    uint32_t mem_mib, Language language = Language::Russian);
 
 constexpr int SETTINGS_BRIGHTNESS_MIN = 40;
 constexpr int SETTINGS_BRIGHTNESS_MAX = 255;
@@ -146,6 +174,50 @@ struct Settings {
   void nextRow();
   // Cycles the selected row to its next value; returns true if it changed.
   bool changeSelected();
+};
+
+constexpr int DISPLAY_DIM_DEFAULT = 30;
+constexpr uint32_t DISPLAY_RETURN_DEFAULT_MS = 0;
+
+bool validDimBrightness(int brightness);
+bool validReturnMs(uint32_t return_ms);
+const char *rotation_name(bool flipped, Language language = Language::Russian);
+const char *on_off_name(bool on, Language language = Language::Russian);
+
+// Extra display/behavior settings shown on the separate Display screen. Kept
+// apart from Settings so the five original settings rows remain unchanged.
+struct DisplayOptions {
+  static constexpr uint8_t ROW_COUNT = 5;
+
+  bool flipped = false;                  // 0/180 degrees relative to SCREEN_ROTATION
+  int dimBrightness = DISPLAY_DIM_DEFAULT;  // hardware backlight when auto-dimmed
+  uint32_t returnMs = DISPLAY_RETURN_DEFAULT_MS;  // 0 disables auto-return
+  bool showBattery = true;
+  uint8_t diskIndex = 0;  // index into the PC telemetry disk list
+  uint8_t row = 0;        // 0 rotation, 1 dim brightness, 2 return, 3 battery, 4 disk
+
+  void configure();
+  void restore(int stored_flipped, int stored_dim_brightness, uint32_t stored_return_ms,
+               int stored_show_battery, int stored_disk_index);
+  void nextRow();
+  // Cycles the selected row; diskCount is the number of disks reported by the PC.
+  bool changeSelected(uint8_t diskCount = 1);
+  // Clamps the selected disk after the PC's disk list shrinks; returns true if changed.
+  bool clampDisk(uint8_t diskCount);
+};
+
+// Auto-return from auxiliary screens to Multimedia after inactivity.
+class AutoReturn {
+ public:
+  void configure(uint32_t timeout_ms, uint32_t now);
+  void activity(uint32_t now);
+  // Returns true once when eligible and the timeout has elapsed.
+  bool due(uint32_t now, bool eligible);
+
+ private:
+  uint32_t timeout_ms_ = 0;
+  uint32_t last_activity_ms_ = 0;
+  bool fired_ = false;
 };
 
 enum class ScreenLevel : uint8_t { Awake, Dimmed, Off };

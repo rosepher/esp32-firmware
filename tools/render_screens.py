@@ -3,11 +3,11 @@
 
 Usage: python3 tools/render_screens.py [--out docs/screenshots]
 
-Writes separate "ru" and "en" sets (overview + four screens each) under the
-output directory. The images mirror the 240x135 coordinates, colors, RGB565
-panel quantization, and Bayer-dithered cover gradient used by
-firmware/src/ui.cpp and music_core::gradient_pixel(). They are rendered
-previews, not captures from a physical board.
+Writes separate "ru" and "en" sets (overview + media, system pages, settings,
+display, and menu) under the output directory. The images mirror the 240x135
+coordinates, colors, RGB565 panel quantization, and Bayer-dithered cover
+gradient used by firmware/src/ui.cpp and music_core::gradient_pixel(). They
+are rendered previews, not captures from a physical board.
 """
 
 from __future__ import annotations
@@ -40,22 +40,50 @@ TEXTS = {
         "system_labels": ["CPU", "Температура", "Память", "Диск", "Аптайм"],
         "system_values": ["12%", "48.5 °C", "8.0 / 32.0 ГБ", "244.1 / 500.0 ГБ",
                           "3 ч 25 мин"],
+        "system_gpu_labels": ["GPU", "Темп. GPU", "Видеопамять", "Приём сети",
+                              "Отдача сети"],
+        "system_gpu_values": ["34%", "62.0 °C", "4.2 / 8.0 ГБ", "12.5 КБ/с",
+                              "2.1 КБ/с"],
+        "processes": [
+            ("firefox", "48% · 1.2 ГБ"),
+            ("mpv", "22% · 640 МБ"),
+            ("python3", "8% · 320 МБ"),
+            ("pipewire", "4% · 64 МБ"),
+            ("alacritty", "2% · 48 МБ"),
+        ],
         "settings_title": "Настройки",
         "settings_labels": ["Яркость", "Автозатемнение", "Автовыключение", "Фон", "Язык"],
         "settings_values": ["200", "30 с", "5 мин", "Градиент", "Русский"],
         "settings_hint": "B — строка, A — изменить",
-        "menu_titles": ["Мультимедиа", "Система", "Настройки"],
+        "display_title": "Экран",
+        "display_labels": ["Поворот", "Яркость затемнения", "Автовозврат", "Батарея",
+                           "Диск"],
+        "display_values": ["Обычный", "30", "30 с", "Вкл", "/"],
+        "menu_titles": ["Мультимедиа", "Система", "Настройки", "Экран"],
     },
     "en": {
         "system_title": "System",
         "system_labels": ["CPU", "Temperature", "Memory", "Disk", "Uptime"],
         "system_values": ["12%", "48.5 °C", "8.0 / 32.0 GB", "244.1 / 500.0 GB",
                           "3 h 25 min"],
+        "system_gpu_labels": ["GPU", "GPU temp", "VRAM", "Download", "Upload"],
+        "system_gpu_values": ["34%", "62.0 °C", "4.2 / 8.0 GB", "12.5 KB/s",
+                              "2.1 KB/s"],
+        "processes": [
+            ("firefox", "48% · 1.2 GB"),
+            ("mpv", "22% · 640 MB"),
+            ("python3", "8% · 320 MB"),
+            ("pipewire", "4% · 64 MB"),
+            ("alacritty", "2% · 48 MB"),
+        ],
         "settings_title": "Settings",
         "settings_labels": ["Brightness", "Auto-dim", "Auto-off", "Background", "Language"],
         "settings_values": ["200", "30 s", "5 min", "Gradient", "English"],
         "settings_hint": "B — next row, A — change",
-        "menu_titles": ["Multimedia", "System", "Settings"],
+        "display_title": "Display",
+        "display_labels": ["Rotation", "Dim brightness", "Auto-return", "Battery", "Disk"],
+        "display_values": ["Normal", "30", "30 s", "On", "/"],
+        "menu_titles": ["Multimedia", "System", "Settings", "Display"],
     },
 }
 
@@ -300,17 +328,35 @@ def render_media(fonts: dict[str, VFont], cover: Image.Image, bg: Image.Image) -
     return panel565(canvas)
 
 
-def render_system(fonts: dict[str, VFont], bg: Image.Image, lang: str) -> Image.Image:
+def render_system(fonts: dict[str, VFont], bg: Image.Image, lang: str,
+                  page: int = 0) -> Image.Image:
     texts = TEXTS[lang]
     canvas = bg.copy()
     draw_battery(canvas, fonts, 87)
     small = fonts["small"]
     body = fonts["body"]
-    small.draw(canvas, 8, 5, texts["system_title"], rgb(COLOR_DIM))
+    title = texts["system_title"]
+    small.draw(canvas, 8, 5, title, rgb(COLOR_DIM))
+    small.draw(canvas, 8 + small.width(title) + 8, 5, f"{page + 1}/3",
+               rgb(COLOR_FAINT))
 
     draw = ImageDraw.Draw(canvas)
-    labels = texts["system_labels"]
-    values = texts["system_values"]
+    if page == 2:
+        for i, (name, uses) in enumerate(texts["processes"]):
+            y = 24 + i * 21
+            body.draw(canvas, 10, y, name, rgb(COLOR_TEXT))
+            uses_w = body.width(uses)
+            body.draw(canvas, W - 10 - uses_w, y, uses, rgb(COLOR_DIM))
+            if i < 4:
+                draw.rectangle([10, y + 18, W - 11, y + 18], fill=rgb(COLOR_TRACK))
+        return panel565(canvas)
+
+    if page == 1:
+        labels = texts["system_gpu_labels"]
+        values = texts["system_gpu_values"]
+    else:
+        labels = texts["system_labels"]
+        values = texts["system_values"]
     for i, (label, value) in enumerate(zip(labels, values)):
         y = 24 + i * 21
         body.draw(canvas, 10, y, label, rgb(COLOR_DIM))
@@ -349,11 +395,41 @@ def render_settings(fonts: dict[str, VFont], bg: Image.Image, lang: str) -> Imag
     return panel565(canvas)
 
 
+def render_display(fonts: dict[str, VFont], bg: Image.Image, lang: str) -> Image.Image:
+    texts = TEXTS[lang]
+    canvas = bg.copy()
+    draw_battery(canvas, fonts, 87)
+    small = fonts["small"]
+    body = fonts["body"]
+    small.draw(canvas, 8, 5, texts["display_title"], rgb(COLOR_DIM))
+
+    labels = texts["display_labels"]
+    values = texts["display_values"]
+    selected = 1
+    draw = ImageDraw.Draw(canvas)
+    for i, (label, value) in enumerate(zip(labels, values)):
+        y = 20 + i * 19
+        if i == selected:
+            draw.rounded_rectangle([8, y - 1, W - 9, y + 16], radius=5,
+                                   fill=rgb(COLOR_SURFACE))
+            draw.rectangle([8, y - 1, 10, y + 16], fill=rgb(COLOR_ACCENT))
+        body.draw(canvas, 18, y, label, rgb(COLOR_TEXT if i == selected else COLOR_DIM))
+        value_w = body.width(value)
+        body.draw(canvas, W - 18 - value_w, y, value,
+                  rgb(COLOR_ACCENT if i == selected else COLOR_TEXT))
+    hint = texts["settings_hint"]
+    hint_w = small.width(hint)
+    small.draw(canvas, (W - hint_w) // 2, 117, hint, rgb(COLOR_FAINT))
+    return panel565(canvas)
+
+
 def render_menu(fonts: dict[str, VFont], base: Image.Image, lang: str) -> Image.Image:
     canvas = base.copy()
     draw = ImageDraw.Draw(canvas)
     pad, width = 10, 152
-    count, row_h = 3, 26
+    titles = TEXTS[lang]["menu_titles"]
+    count = len(titles)
+    row_h = (H - 2 * pad) // count if count > 4 else 26
     height = 2 * pad + count * row_h
     x = (W - width) // 2
     y = (H - height) // 2
@@ -362,7 +438,7 @@ def render_menu(fonts: dict[str, VFont], base: Image.Image, lang: str) -> Image.
     draw.rounded_rectangle([x, y, x + width - 1, y + height - 1], radius=8,
                            outline=rgb(COLOR_ACCENT), width=1)
     body = fonts["body"]
-    for i, title in enumerate(TEXTS[lang]["menu_titles"]):
+    for i, title in enumerate(titles):
         row_y = y + pad + i * row_h
         if i == 0:
             draw.rounded_rectangle([x + 6, row_y, x + width - 7, row_y + row_h - 3],
@@ -387,7 +463,8 @@ def rounded_card(image: Image.Image, size: tuple[int, int], radius: int) -> Imag
 
 def render_overview(screens: list[Image.Image]) -> Image.Image:
     card_w, card_h, gap, margin = 480, 270, 28, 40
-    cols, rows = 2, 2
+    cols = 2
+    rows = (len(screens) + cols - 1) // cols
     width = cols * card_w + (cols - 1) * gap + 2 * margin
     height = rows * card_h + (rows - 1) * gap + 2 * margin
     bg = Image.new("RGB", (width, height))
@@ -440,15 +517,18 @@ def main() -> None:
         lang_out.mkdir(parents=True, exist_ok=True)
         screens = [
             ("media", render_media(fonts, cover, gradient_bg)),
-            ("system", render_system(fonts, gradient_bg, lang)),
+            ("system", render_system(fonts, gradient_bg, lang, 0)),
+            ("system_gpu", render_system(fonts, gradient_bg, lang, 1)),
+            ("system_processes", render_system(fonts, gradient_bg, lang, 2)),
             ("settings", render_settings(fonts, gradient_bg, lang)),
-            ("menu", render_menu(fonts, render_system(fonts, solid_bg, lang), lang)),
+            ("display", render_display(fonts, gradient_bg, lang)),
+            ("menu", render_menu(fonts, render_system(fonts, solid_bg, lang, 0), lang)),
         ]
         for name, image in screens:
             image.resize((W * 3, H * 3), Image.Resampling.NEAREST).save(
                 lang_out / f"{name}.png"
             )
-        render_overview([image for _, image in screens]).save(lang_out / "overview.png")
+        render_overview([image for _, image in screens[:6]]).save(lang_out / "overview.png")
         print(f"wrote {len(screens) + 1} {lang} images to {lang_out}")
 
 
